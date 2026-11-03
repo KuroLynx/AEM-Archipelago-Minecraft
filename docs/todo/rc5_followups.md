@@ -206,5 +206,5 @@ All four fixed 2026-10-25 on `docs/rc5-followups`.
 
 - [ ] Generate.py on the playtest YAML (BACAP, structures + mobs locked), both starts, all three MC
   versions; one heavy job at a time.
-- [ ] Logic compile time back to seconds (P1).
+- [x] Logic compile time back to seconds (P1: 3.5-4 s on all three versions).
 - [ ] Mod jar rebuild + in-game check of 1 (bosses tile) and M1.

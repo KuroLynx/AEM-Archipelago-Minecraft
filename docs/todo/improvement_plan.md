@@ -407,28 +407,6 @@ plants/fans), and the dump listed only coral blocks for the coral features.
   **Deviation:** the mod opens armor slots boots first, so the 2 slots are boots + leggings, not
   helmet + chestplate. Off -> routes as before. selfcheck, reachability, all-options, compile x3, BACAP
   Generate x6 + seeds 111/2222 on 26.1.2/26.3 + an inventory_lock seed PASS.
-- [ ] C1 **New option `combat_logic`** (decided 2026-10-22). A `Toggle` written
-  `combat_logic: 'true' / 'false'`, the twin of `exploration_logic` (C2). Default `true` (`false` keeps today's behaviour); add it to
-  `template.yaml`. The reporter believed it was already handled: raids, Trial Chambers and hard kills
-  were in logic with copper tools, no weapon and no armor slots. Today logic asks for none of that.
-  - `true`: a **hard fight** is in logic only once you have **a weapon**, **food**, and **armor
-    you can wear**.
-  - **Hard fight** (derived from the rule, not a list of names): any location whose rule goes through
-    `can_raid` / `can_win_raid`, the Trial Chambers' ominous vault / Trial Omen, or the defeat of a
-    boss (`can_defeat` of Wither, Warden, Elder Guardian, Ender Dragon, plus any boss in `boss_list`).
-    The gate goes on those helpers themselves. Every location that reaches them inherits it, including
-    item routes like raid gifts, and nothing else changes.
-  - **Weapon:** Sword Handling or Axe Handling, plus Progressive Material Handling ≥ the iron tier.
-  - **Food:** the same `can_get_food()` helper as C2.
-  - **Armor:** when `inventory_lock` locks armor slots, ≥2 armor slots (helmet + chestplate). Otherwise
-    this part folds away.
-  - Strict graph only. The glitch graph ignores it, so these read yellow instead of red.
-  - **Check:** `why_rule.py --opt combat_logic=1 "Hero of the Village" "Under Lock and Key"` plus a
-    Wither and a Warden kill: every strict route has Sword/Axe Handling + the iron Material tier + the
-    food gate. `false` → output identical to before.
-  - **Check:** `verify_all_options.py` with both C1 and C2 on passes, on both starts.
-  - **Check:** a BACAP `Generate.py` with both on passes on 26.1.2 and 26.3. The gate moves progression
-    earlier, so watch for fill failures.
 - [x] C2 done (feat/exploration-logic, 2026-10-23). The food helper is `has_food_supply()` (`can_get_food()`
   already meant "anything edible once", for the Husbandry root) and also takes the Hoglin, so a Nether
   start's Nether trips don't wait for the Overworld. "Exploration" = every criterion is
@@ -436,24 +414,6 @@ plants/fans), and the dump listed only coral blocks for the coral features.
   / dimension / position (standing on a block, light, an empty location: no). 12 vanilla and 62 BACAP
   advancements. selfcheck, reachability, all-options, compile x3, BACAP Generate x6 (3 versions x both
   starts) and one with every inventory slot locked PASS.
-- [ ] C2 **New option `exploration_logic`** (decided 2026-10-22). It's a `Toggle` in `options.py`,
-  written `exploration_logic: 'true' / 'false'` in the YAML like `glitch_logic`. Default `true`
-  (`false` keeps today's behaviour). Add it to `template.yaml` too.
-  - `true`: an exploration advancement is in logic only once you have **one reliable food source**
-    **and** **≥1 inventory slot**.
-  - **Exploration advancement** (derived, not curated): every criterion is a `location`-type visit
-    (biome / structure / dimension / position, e.g. Atlantis?, Ahoy!, Adventuring Time). Advancements
-    that also need an item or kill are not included. They already need the Structure Finder / Biome
-    Finder in strict logic. That stays, and this gate is added on top of it.
-  - **Reliable food:** Hoe Handling (crops), or one passive food-mob unlock (cow, pig, chicken, sheep,
-    rabbit, mooshroom, cod, salmon). Built as a `can_get_food()` helper, shared with C1.
-  - **Inventory slot:** only when `inventory_lock` is enabled; otherwise the clause folds away.
-  - Strict graph only. The glitch graph (yellow) ignores it, so a tile still reads yellow instead of
-    red.
-  - **Check:** `why_rule.py --opt exploration_logic=1 "Atlantis"`: every strict route keeps its
-    Structure Finder / Structure Unlock and adds the food gate (and an `Inventory Slot` once `inventory_lock` is on). `false` → routes identical to
-    before (diff the output).
-  - **Check:** `verify_all_options.py` with the option on passes (no dead lock on a Nether start).
 
 ---
 
