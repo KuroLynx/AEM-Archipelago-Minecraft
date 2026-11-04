@@ -13,6 +13,12 @@ import net.minecraft.advancements.AdvancementNode;
 import net.minecraft.advancements.AdvancementProgress;
 import net.minecraft.advancements.DisplayInfo;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.StringSplitter;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FormattedText;
+import net.minecraft.network.chat.Style;
+import net.minecraft.util.Mth;
 import net.minecraft.client.gui.screens.advancements.AdvancementWidget;
 import net.minecraft.client.gui.screens.advancements.AdvancementWidgetType;
 import net.minecraft.resources.Identifier;
@@ -21,6 +27,7 @@ import net.minecraft.world.item.ItemStack;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Mutable;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -194,9 +201,45 @@ public abstract class AdvancementWidgetMixin {
     private List<FormattedCharSequence> description;
     @Shadow
     @Final
+    @Mutable
     private int width;
     @Unique
     private List<FormattedCharSequence> archipelago_euclesia$window;
+
+    // Widest the box grows to fit a description line; longer lines still wrap.
+    @Unique
+    private static final int ARCHIPELAGO_EUCLESIA$MAX_LINE_WIDTH = 240;
+
+    @Shadow
+    protected abstract List<FormattedText> findOptimalLines(Component text, int width);
+
+    /**
+     * A description with line breaks of its own (the logic route, a hint) keeps them, one requirement
+     * per line, and the box widens to its longest line instead of wrapping everything to the title's
+     * width. A plain vanilla description is wrapped as vanilla does.
+     */
+    @Redirect(method = "<init>", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/gui/screens/advancements/AdvancementWidget;findOptimalLines(Lnet/minecraft/network/chat/Component;I)Ljava/util/List;"))
+    private List<FormattedText> archipelago_euclesia$fitLines(AdvancementWidget widget, Component text, int width) {
+        if (text.getString().indexOf('\n') < 0) {
+            return findOptimalLines(text, width);
+        }
+        StringSplitter splitter = Minecraft.getInstance().font.getSplitter();
+        float widest = 0;
+        for (FormattedText line : splitter.splitLines(text, Integer.MAX_VALUE, Style.EMPTY)) {
+            widest = Math.max(widest, splitter.stringWidth(line));
+        }
+        return splitter.splitLines(text, Math.max(width, Math.min(Mth.ceil(widest), ARCHIPELAGO_EUCLESIA$MAX_LINE_WIDTH)),
+                Style.EMPTY);
+    }
+
+    /** Room for the scroll bar when the description will scroll, so it never sits on the text. */
+    @Inject(method = "<init>", at = @At("RETURN"))
+    private void archipelago_euclesia$scrollRoom(CallbackInfo ci) {
+        if (description.size() > DescriptionScroll.VISIBLE_LINES) {
+            width += 4;
+        }
+    }
 
     /** Every read of the description while hovering (box height, placement, the text) sees the window. */
     @Redirect(method = MixinTargets.EXTRACT_HOVER, at = @At(value = "FIELD", opcode = Opcodes.GETFIELD,
