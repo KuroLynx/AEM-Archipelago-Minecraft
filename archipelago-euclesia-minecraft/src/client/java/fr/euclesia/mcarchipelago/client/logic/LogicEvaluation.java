@@ -73,6 +73,21 @@ public final class LogicEvaluation {
         return items.count(item) >= count;
     }
 
+    /** Copies of {@code item} received. */
+    int count(String item) {
+        return items.count(item);
+    }
+
+    private LogicExplain explain;
+
+    /** The route explainer for this snapshot, built on first use. */
+    LogicExplain explain() {
+        if (explain == null) {
+            explain = new LogicExplain(graph, this);
+        }
+        return explain;
+    }
+
     /** Reads the solved snapshot; {@link RuleNode.Region} calls this during {@link #solve}. */
     public boolean canReachRegion(String region) {
         if (glitchMode) {

@@ -18,4 +18,15 @@ public interface LogicProvider {
      * @return the reachability state for the matching location, never {@code null}
      */
     LogicState stateFor(Identifier advancementId);
+
+    /**
+     * Why a tile has its colour, in item names: an in-logic tile's route, an out-of-logic (or
+     * glitchable) tile's missing items. {@code null} when there is nothing to explain.
+     */
+    default Explanation explain(Identifier advancementId) {
+        return null;
+    }
+
+    /** {@code missing}: the labels are what is still lacking rather than the route in use. */
+    record Explanation(boolean missing, java.util.List<String> labels) {}
 }

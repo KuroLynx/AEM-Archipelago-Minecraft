@@ -64,6 +64,40 @@ public abstract class DisplayInfoDescriptionMixin {
                 .withStyle(ChatFormatting.WHITE)); // the joining words; each argument keeps its own colour
     }
 
+    private static final int ARCHIPELAGO_EUCLESIA$MAX_LINES = 4;
+
+    /**
+     * Below a location tile's description: why it has its colour. Green lists the route in use
+     * ("In logic with:"), red and yellow what is still missing ("Needs:"), one item per line, the
+     * heading in the tile's own colour. Client render thread only: in singleplayer the integrated
+     * server encodes the same display through this getter, and the lines would arrive twice.
+     */
+    @Inject(method = MixinTargets.DISPLAY_DESCRIPTION, at = @At("RETURN"), cancellable = true)
+    private void archipelago_euclesia$logicLines(CallbackInfoReturnable<Component> cir) {
+        Identifier id = ((AdvancementIdHolder) this).aem$advancementId();
+        if (id == null || !net.minecraft.client.Minecraft.getInstance().isSameThread()) {
+            return;
+        }
+        fr.euclesia.mcarchipelago.client.logic.LogicProvider.Explanation explanation =
+                fr.euclesia.mcarchipelago.client.logic.LogicProviders.explain(id);
+        if (explanation == null || explanation.labels().isEmpty()) {
+            return;
+        }
+        List<String> labels = explanation.labels();
+        MutableComponent text = cir.getReturnValue().copy().append("\n").append(Component.translatable(
+                explanation.missing() ? "gui.aem.logic.needs" : "gui.aem.logic.route")
+                .withStyle(explanation.missing() ? ChatFormatting.RED : ChatFormatting.GREEN));
+        int shown = labels.size() > ARCHIPELAGO_EUCLESIA$MAX_LINES ? ARCHIPELAGO_EUCLESIA$MAX_LINES - 1 : labels.size();
+        for (String label : labels.subList(0, shown)) {
+            text.append(Component.literal("\n \u2022 " + label).withStyle(ChatFormatting.GRAY));
+        }
+        if (shown < labels.size()) {
+            text.append(Component.literal("\n ").append(Component.translatable("gui.aem.logic.more", labels.size() - shown))
+                    .withStyle(ChatFormatting.DARK_GRAY, ChatFormatting.ITALIC));
+        }
+        cir.setReturnValue(text);
+    }
+
     /** The item's AP name in its AP colour, or the original description when the name is unknown. */
     private static Component archipelago_euclesia$apName(Component original, APTrackerRegistry.Tracker tracker,
                                                          AEMRegistries registries) {
