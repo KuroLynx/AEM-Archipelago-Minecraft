@@ -158,7 +158,6 @@
   "gui.aem.logic.free": "No requirements",
   "gui.aem.logic.and": "AND",
   "gui.aem.logic.or": "OR",
-  "gui.aem.logic.more": "+%s more",
   "gui.aem.tracker_section.passive": "Passive",
   "gui.aem.tracker_section.hostile": "Hostile",
   "gui.aem.tracker_section.neutral": "Neutral",

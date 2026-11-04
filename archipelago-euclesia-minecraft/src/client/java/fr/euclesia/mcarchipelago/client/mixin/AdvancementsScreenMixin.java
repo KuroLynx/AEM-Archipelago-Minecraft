@@ -1,5 +1,6 @@
 package fr.euclesia.mcarchipelago.client.mixin;
 
+import fr.euclesia.mcarchipelago.client.gui.DescriptionScroll;
 import fr.euclesia.mcarchipelago.client.gui.TrackerSearch;
 import fr.euclesia.mcarchipelago.client.hint.HintHoldTracker;
 import net.minecraft.client.input.KeyEvent;
@@ -23,6 +24,21 @@ public abstract class AdvancementsScreenMixin {
     private void archipelago_euclesia$tickHint(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
                                                float partialTick, CallbackInfo ci) {
         HintHoldTracker.tick();
+    }
+
+    @Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V", at = @At("HEAD"))
+    private void archipelago_euclesia$scrollFrame(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
+                                                  float partialTick, CallbackInfo ci) {
+        DescriptionScroll.frameStart();
+    }
+
+    /** The wheel scrolls a hovered tile's long description before it scrolls the tab. */
+    @Inject(method = "mouseScrolled(DDDD)Z", at = @At("HEAD"), cancellable = true)
+    private void archipelago_euclesia$scrollDescription(double mouseX, double mouseY, double scrollX, double scrollY,
+                                                        CallbackInfoReturnable<Boolean> cir) {
+        if (DescriptionScroll.scroll(scrollY)) {
+            cir.setReturnValue(true);
+        }
     }
 
     /** Keys go to the tracker search box while it has focus (TrackerSearch#consumesKey). */

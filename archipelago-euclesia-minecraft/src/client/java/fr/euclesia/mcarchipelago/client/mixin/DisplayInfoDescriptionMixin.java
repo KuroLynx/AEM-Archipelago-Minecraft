@@ -67,10 +67,8 @@ public abstract class DisplayInfoDescriptionMixin {
                 .withStyle(ChatFormatting.WHITE)); // the joining words; each argument keeps its own colour
     }
 
-    // Lines for the best route, then alternative routes, before "+N more".
-    private static final int ARCHIPELAGO_EUCLESIA$ROUTE_LINES = 5;
+    // Alternative routes shown after the best one; long descriptions scroll (DescriptionScroll).
     private static final int ARCHIPELAGO_EUCLESIA$ALTERNATIVES = 2;
-    private static final int ARCHIPELAGO_EUCLESIA$ALTERNATIVE_ITEMS = 3;
 
     /**
      * Below a location tile's description: why it has its colour, as its cheapest route.
@@ -100,18 +98,12 @@ public abstract class DisplayInfoDescriptionMixin {
             return;
         }
         text.append(Component.translatable("gui.aem.logic.requires").withStyle(ChatFormatting.GRAY));
-        int shown = best.size() > ARCHIPELAGO_EUCLESIA$ROUTE_LINES ? ARCHIPELAGO_EUCLESIA$ROUTE_LINES - 1 : best.size();
-        for (int i = 0; i < shown; i++) {
+        for (int i = 0; i < best.size(); i++) {
             text.append("\n ");
             if (i > 0) {
                 text.append(Component.translatable("gui.aem.logic.and").withStyle(ChatFormatting.DARK_GRAY)).append(" ");
             }
             text.append(archipelago_euclesia$requirement(best.get(i)));
-        }
-        if (shown < best.size()) {
-            text.append("\n ").append(Component.translatable("gui.aem.logic.and").withStyle(ChatFormatting.DARK_GRAY))
-                    .append(" ").append(Component.translatable("gui.aem.logic.more", best.size() - shown)
-                            .withStyle(ChatFormatting.DARK_GRAY, ChatFormatting.ITALIC));
         }
         if (!explanation.inLogic()) {
             // Alternatives by what each would still need instead, only those that get around something
@@ -127,13 +119,8 @@ public abstract class DisplayInfoDescriptionMixin {
                     .toList();
             for (List<LogicExplain.Requirement> missing : others) {
                 text.append("\n ").append(Component.translatable("gui.aem.logic.or").withStyle(ChatFormatting.DARK_GRAY));
-                int items = Math.min(missing.size(), ARCHIPELAGO_EUCLESIA$ALTERNATIVE_ITEMS);
-                for (int i = 0; i < items; i++) {
+                for (int i = 0; i < missing.size(); i++) {
                     text.append(i == 0 ? " " : " + ").append(archipelago_euclesia$requirement(missing.get(i)));
-                }
-                if (items < missing.size()) {
-                    text.append(" ").append(Component.translatable("gui.aem.logic.more", missing.size() - items)
-                            .withStyle(ChatFormatting.DARK_GRAY, ChatFormatting.ITALIC));
                 }
             }
         }

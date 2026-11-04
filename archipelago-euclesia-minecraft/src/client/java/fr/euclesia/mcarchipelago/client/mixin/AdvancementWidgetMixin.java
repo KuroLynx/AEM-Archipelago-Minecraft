@@ -5,6 +5,7 @@ package fr.euclesia.mcarchipelago.client.mixin;
 *///?} else {
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 //?}
+import fr.euclesia.mcarchipelago.client.gui.DescriptionScroll;
 import fr.euclesia.mcarchipelago.client.hint.HintHoldTracker;
 import fr.euclesia.mcarchipelago.client.render.AdvancementRenderHooks;
 import fr.euclesia.mcarchipelago.client.utils.MixinTargets;
@@ -15,7 +16,9 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.advancements.AdvancementWidget;
 import net.minecraft.client.gui.screens.advancements.AdvancementWidgetType;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
+import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -25,6 +28,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import java.util.List;
 
 /**
  * Recolours each advancement tile by its Archipelago logic state: green = in logic,
@@ -179,6 +184,34 @@ public abstract class AdvancementWidgetMixin {
     @Inject(method = MixinTargets.EXTRACT_HOVER, at = @At("HEAD"))
     private void archipelago_euclesia$resetBox(CallbackInfo ci) {   // no arguments: 26.3 added one
         archipelago_euclesia$boxRight = 0;
+        archipelago_euclesia$window = DescriptionScroll.window(this, description);
+    }
+
+    // ---- long descriptions scroll inside the box (DescriptionScroll) ----
+
+    @Shadow
+    @Final
+    private List<FormattedCharSequence> description;
+    @Shadow
+    @Final
+    private int width;
+    @Unique
+    private List<FormattedCharSequence> archipelago_euclesia$window;
+
+    /** Every read of the description while hovering (box height, placement, the text) sees the window. */
+    @Redirect(method = MixinTargets.EXTRACT_HOVER, at = @At(value = "FIELD", opcode = Opcodes.GETFIELD,
+            target = "Lnet/minecraft/client/gui/screens/advancements/AdvancementWidget;description:Ljava/util/List;"))
+    private List<FormattedCharSequence> archipelago_euclesia$windowed(AdvancementWidget widget) {
+        return archipelago_euclesia$window != null ? archipelago_euclesia$window : description;
+    }
+
+    /** The bar goes on once the window's lines are drawn; text starts 5 px inside the box. */
+    @Inject(method = "extractMultilineText", at = @At("RETURN"))
+    private void archipelago_euclesia$scrollBar(GuiGraphicsExtractor graphics, List<FormattedCharSequence> lines,
+                                                int x, int y, int color, CallbackInfo ci) {
+        if (lines == archipelago_euclesia$window) {
+            DescriptionScroll.drawBar(graphics, x - 5 + width, y);
+        }
     }
 
     /**
