@@ -265,6 +265,7 @@ def _cycle(st, key) -> set:
 class _State:
     def __init__(self):
         self.price: dict = {}                       # (base, bulk) -> Rule | None
+        self.raw: dict = {}                         # (base, bulk) -> the strict price before factoring
         self.flags: dict = {}                       # (base, bulk) -> (loose, dry)
         # key -> keys whose computation read it. A dict used as an ordered set: a set's order follows the
         # string hash, which changes per process, and the order readers are re-queued in changes the result.
@@ -341,6 +342,14 @@ def price_table(h) -> dict:
     return {price_name(key): price for key, price in st.price.items()} if st else {}
 
 
+def raw_table(h) -> dict:
+    """Every strict price before factoring, by price_name. Logically the price itself (canonical() only
+    minimises it), but its ingredients' prices are still subtrees of it, so the mod can say what each
+    requirement is for. Not read by any rule."""
+    st = h.__dict__.get("_fp")
+    return {price_name(key): raw for key, raw in st.raw.items()} if st else {}
+
+
 def _queue(st: _State, key) -> None:
     if key not in st.queued:
         st.queued.add(key)
@@ -376,6 +385,9 @@ def _solve(h, st: _State) -> None:
                 new = rule   # as built: interned, so an unchanged price is still the same object
             else:
                 new = canonical(h.player, rule)
+                # Kept for the export's explanations only (raw_table): the same logic, but still
+                # built from its ingredients' prices, which factoring flattens away.
+                st.raw[key] = rule
             if isinstance(new, Const) and not new.value:
                 new = None
             flags = (h._sourced_loose, h._sourced_dry)

@@ -100,7 +100,7 @@ public abstract class DisplayInfoDescriptionMixin {
             return;
         }
         text.append(Component.translatable("gui.aem.logic.requires").withStyle(ChatFormatting.GRAY));
-        best.forEach(requirement -> archipelago_euclesia$line(text, requirement));
+        archipelago_euclesia$lines(text, best);
         if (!explanation.inLogic()) {
             // Alternatives by what each would still need instead, only those that get around something
             // the best route is missing: one that needs all of it and more adds nothing.
@@ -115,16 +115,53 @@ public abstract class DisplayInfoDescriptionMixin {
                     .forEach(missing -> {
                         text.append("\n").append(Component.translatable("gui.aem.logic.or_instead")
                                 .withStyle(ChatFormatting.GRAY));
-                        missing.forEach(requirement -> archipelago_euclesia$line(text, requirement));
+                        archipelago_euclesia$lines(text, missing);
                     });
         }
         cir.setReturnValue(text);
     }
 
-    /** One checklist line: a tick and the name in green when you have it, a cross in red when not. */
-    private static void archipelago_euclesia$line(MutableComponent text, LogicExplain.Requirement requirement) {
-        text.append(Component.literal("\n " + (requirement.have() ? "\u2714 " : "\u2718 ") + requirement.label())
-                .withStyle(requirement.have() ? ChatFormatting.GREEN : ChatFormatting.RED));
+    /**
+     * The checklist: what the location asks for directly, then one block per item it needs made or
+     * found, its requirements indented under it.
+     * <pre>
+     *  \u2714 Progressive Inventory Slot
+     *  \u2718 Crying Obsidian
+     *     \u2718 Structure Unlock: Bastion Remnant
+     *     \u2714 Knowledge: Chest
+     * </pre>
+     */
+    private static void archipelago_euclesia$lines(MutableComponent text, List<LogicExplain.Requirement> requirements) {
+        java.util.Map<String, List<LogicExplain.Requirement>> groups = new java.util.LinkedHashMap<>();
+        for (LogicExplain.Requirement requirement : requirements) {
+            if (requirement.group() == null) {
+                archipelago_euclesia$line(text, " ", requirement.label(), requirement.have());
+            } else {
+                groups.computeIfAbsent(requirement.group(), key -> new java.util.ArrayList<>()).add(requirement);
+            }
+        }
+        groups.forEach((item, members) -> {
+            archipelago_euclesia$line(text, " ", archipelago_euclesia$itemName(item),
+                    members.stream().allMatch(LogicExplain.Requirement::have));
+            members.forEach(member -> archipelago_euclesia$line(text, "    ", member.label(), member.have()));
+        });
+    }
+
+    /** One line: a tick and the name in green when you have it, a cross in red when not. */
+    private static void archipelago_euclesia$line(MutableComponent text, String indent, String label, boolean have) {
+        text.append(Component.literal("\n" + indent + (have ? "\u2714 " : "\u2718 ") + label)
+                .withStyle(have ? ChatFormatting.GREEN : ChatFormatting.RED));
+    }
+
+    /** An item's name in the player's language, from its id ("minecraft:crying_obsidian"). */
+    private static String archipelago_euclesia$itemName(String id) {
+        Identifier identifier = Identifier.tryParse(id);
+        net.minecraft.world.item.Item item = identifier == null ? null
+                : net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(identifier);
+        if (item == null || item == net.minecraft.world.item.Items.AIR) {
+            return id.substring(id.indexOf(':') + 1).replace('_', ' ');
+        }
+        return item.getDefaultInstance().getHoverName().getString();
     }
 
     /** The item's AP name in its AP colour, or the original description when the name is unknown. */

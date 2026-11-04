@@ -15,7 +15,9 @@ Shape::
       },
       "glitch": { "<AP location name>": {"rule": <ast>} },
       "prices": { "<price name>": {"rule": <ast>} },
-      "definitions": { "<id>": <ast>, ... }
+      "recipes": { "<price name>": {"rule": <ast>} },
+      "definitions": { "<id>": <ast>, ... },
+      "labels": { "<id>": "<price name>" }
     }
 
 ``glitch`` holds the permissive rule for the locations whose two graphs disagree (see
@@ -26,6 +28,11 @@ the whole map is empty when the glitch_logic option is off.
 ``prices`` holds the item prices that glitch rules name with ``{"k": "price", "p": <name>}``
 (ast.PriceRef). A price can name another, cycles included, so a price node means the least fixed
 point of this table, solved against the strict snapshot like the glitch rules themselves.
+
+``labels`` and ``recipes`` only explain, nothing evaluates them: ``labels`` names the definitions
+that price an item ("crying_obsidian", "glowstone (stack)"), and ``recipes`` holds that item's
+price before factoring, built from its ingredients' prices, so the mod can say what each
+requirement of a route is for (see :func:`_price_labels`).
 
 All keys/strings are plain (region names are normalised away from enum members in
 ``create_regions``). Rules contain only the primitive node kinds documented in
@@ -122,8 +129,39 @@ def build_logic_export(world) -> dict:
             from_region: [{"to": entrance["to"], "rule": entrance["rule"].to_dict()} for entrance in entrances]
             for from_region, entrances in getattr(world, "logic_glitch_region_rules", {}).items()
         }
-    _dedup_rules(export)
+    labels = _price_labels(world)
+    # The unfactored rule of each labelled price: the mod explains through it so a requirement lands
+    # under the ingredient it is for (Crying Obsidian inside a Respawn Anchor), not just the outer item.
+    recipes = getattr(world, "_strict_recipes", {})
+    export["recipes"] = {name: {"rule": recipes[name].to_dict()}
+                         for name in sorted(set(labels.values()))
+                         if recipes.get(name) is not None and recipes[name] is not world._strict_prices.get(name)}
+    _dedup_rules(export, labels)
     return export
+
+
+def _price_labels(world) -> dict:
+    """Serialized price subtree (by dict identity) -> the item it prices, for ``export["labels"]``.
+
+    ``to_dict`` is memoized per interned node, so a rule that reads an item's price holds that very
+    dict. Only composites are labelled (a leaf price is its own explanation), and a subtree that
+    prices two different items (dyes of one recipe shape) is left unlabelled rather than named for
+    one of them. Metadata only: the mod groups requirements under these names, nothing evaluates them."""
+    labels: dict[int, str] = {}
+    ambiguous: set[int] = set()
+    for name, price in getattr(world, "_strict_prices", {}).items():   # fixed_point.price_name keys
+        if price is None or not getattr(price, "children", None):
+            continue
+        base = name.removesuffix(" (stack)")
+        node_id = id(price.to_dict())
+        # The price name ("glowstone (stack)" for a stack), so the mod can find its recipe; one item's
+        # one-item and stack prices often share a node, which is not ambiguous.
+        held = labels.setdefault(node_id, name)
+        if held.removesuffix(" (stack)") != base:
+            ambiguous.add(node_id)
+    for node_id in ambiguous:
+        del labels[node_id]
+    return labels
 
 
 def _glitch_rules(world, locations: dict) -> tuple[dict, dict]:
@@ -186,7 +224,7 @@ def _referenced_prices(glitch: dict, table: dict) -> dict:
     return prices
 
 
-def _dedup_rules(export: dict) -> None:
+def _dedup_rules(export: dict, labels: dict | None = None) -> None:
     """Common-subexpression elimination over the exported rule forest, in place.
 
     Every composite subtree that occurs more than once (within one rule or across rules) is hoisted
@@ -194,10 +232,15 @@ def _dedup_rules(export: dict) -> None:
     in a BACAP export is the SAME acquisition subtrees (planks, dyes, an entity-unlock-bearing tree)
     re-inlined thousands of times; sharing them collapses a multi-megabyte export to a small one
     with identical logic. Leaves (``has``/``region``/``loc``/``const``) are left inline — they are
-    smaller than a ref, so hoisting them would only bloat the table."""
+    smaller than a ref, so hoisting them would only bloat the table.
+
+    ``labels`` (dict identity -> item, see _price_labels) are hoisted too, even when used once, and
+    their ids land in ``export["labels"]`` so the mod can name what a subtree is for."""
+    labels = labels or {}
     holders = list(export["locations"].values())
     holders.extend(export.get("glitch", {}).values())
     holders.extend(export.get("prices", {}).values())
+    holders.extend(export.get("recipes", {}).values())
     for edges in [*export["regions"].values(), *export.get("glitch_regions", {}).values()]:
         holders.extend(edges)
 
@@ -223,6 +266,8 @@ def _dedup_rules(export: dict) -> None:
     def intern(shape: tuple) -> int:
         return key_ids.setdefault(shape, len(key_ids))
 
+    key_labels: dict[int, str | None] = {}   # None: two items share the subtree, so no name
+
     def key_of(node: dict):
         cached = memo.get(id(node))
         if cached is not None:
@@ -238,6 +283,11 @@ def _dedup_rules(export: dict) -> None:
                 child_keys = tuple(sorted(child_keys))
             key = intern(("n", node["k"], node.get("n"), child_keys))
             composites.add(key)
+        label = labels.get(id(node))
+        if label is not None and key in composites:
+            held = key_labels.get(key, label)
+            same = held is not None and held.removesuffix(" (stack)") == label.removesuffix(" (stack)")
+            key_labels[key] = held if same else None
         memo[id(node)] = key
         occurrences[key] += 1
         return key
@@ -245,13 +295,16 @@ def _dedup_rules(export: dict) -> None:
     for holder in holders:
         key_of(holder["rule"])
 
+    named = {key: label for key, label in key_labels.items() if label is not None}
     shareable = {key for key, count in occurrences.items() if count >= 2 and key in composites}
+    shareable |= named.keys()
     if not shareable:
         export["definitions"] = {}
         return
 
     ref_ids: dict = {}
     definitions: dict = {}
+    ref_labels: dict[str, str] = {}
 
     rewritten_memo: dict[int, tuple] = {}
 
@@ -280,6 +333,8 @@ def _dedup_rules(export: dict) -> None:
             if ref_id is None:
                 ref_id = ref_ids[key] = len(ref_ids)
                 definitions[ref_id] = new_node  # children already refs → nested sharing
+                if key in named:
+                    ref_labels[str(ref_id)] = named[key]
             result = ({"k": "ref", "id": ref_id}, key)
         else:
             result = (new_node, key)
@@ -290,3 +345,5 @@ def _dedup_rules(export: dict) -> None:
         holder["rule"] = rewrite(holder["rule"])[0]
 
     export["definitions"] = {str(ref_id): node for ref_id, node in definitions.items()}
+    if ref_labels:
+        export["labels"] = ref_labels

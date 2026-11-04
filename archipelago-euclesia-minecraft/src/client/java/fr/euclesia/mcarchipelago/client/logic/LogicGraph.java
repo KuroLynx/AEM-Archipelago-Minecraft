@@ -35,6 +35,10 @@ public final class LogicGraph {
     private final Map<Integer, RuleNode> definitions;
     /** Item prices the glitch rules name with {@code price} nodes (may be empty). */
     private final Map<String, RuleNode> prices;
+    /** Definition id -> the price name of the item that subtree prices (export "labels"; may be empty). */
+    private final Map<Integer, String> labels;
+    /** Price name -> that price before factoring, built from its ingredients' prices (export "recipes"). */
+    private final Map<String, RuleNode> recipes;
 
     private LogicGraph(String origin,
                        Map<String, List<Edge>> regions,
@@ -43,7 +47,9 @@ public final class LogicGraph {
                        Map<String, String> locationNameByGameId,
                        Map<String, RuleNode> glitchRules,
                        Map<Integer, RuleNode> definitions,
-                       Map<String, RuleNode> prices) {
+                       Map<String, RuleNode> prices,
+                       Map<Integer, String> labels,
+                       Map<String, RuleNode> recipes) {
         this.origin = origin;
         this.regions = regions;
         this.glitchRegions = glitchRegions;
@@ -52,6 +58,8 @@ public final class LogicGraph {
         this.glitchRules = glitchRules;
         this.definitions = definitions;
         this.prices = prices;
+        this.labels = labels;
+        this.recipes = recipes;
     }
 
     public static LogicGraph parse(JsonObject root) {
@@ -100,8 +108,24 @@ public final class LogicGraph {
             }
         }
 
+        // What item each hoisted price subtree is for (logic_export._price_labels); metadata for the
+        // tile explanation only, absent on older seeds.
+        Map<Integer, String> labels = new HashMap<>();
+        if (root.has("labels") && root.get("labels").isJsonObject()) {
+            for (Map.Entry<String, JsonElement> entry : root.getAsJsonObject("labels").entrySet()) {
+                labels.put(Integer.parseInt(entry.getKey()), entry.getValue().getAsString());
+            }
+        }
+
+        Map<String, RuleNode> recipes = new HashMap<>();
+        if (root.has("recipes") && root.get("recipes").isJsonObject()) {
+            for (Map.Entry<String, JsonElement> entry : root.getAsJsonObject("recipes").entrySet()) {
+                recipes.put(entry.getKey(), RuleNode.parse(entry.getValue().getAsJsonObject().get("rule")));
+            }
+        }
+
         return new LogicGraph(origin, regions, glitchRegions, locations, locationNameByGameId, glitchRules,
-                definitions, prices);
+                definitions, prices, labels, recipes);
     }
 
     private static Map<String, List<Edge>> parseEdges(JsonObject regionsJson) {
@@ -128,6 +152,16 @@ public final class LogicGraph {
     /** @return the shared subtree for a {@code ref} id, or {@code null} if absent. */
     RuleNode definition(int id) {
         return definitions.get(id);
+    }
+
+    /** The price name of the item a definition prices, or {@code null}. */
+    String label(int id) {
+        return labels.get(id);
+    }
+
+    /** A price before factoring, or {@code null} when the export has none for it. */
+    RuleNode recipe(String priceName) {
+        return recipes.get(priceName);
     }
 
     Map<String, RuleNode> prices() {

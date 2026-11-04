@@ -9,7 +9,7 @@ from .acquisition import RuleHelper
 from .ast import Const
 from .constants import *
 from .engine import collect_advancement_rules, collect_entity_rules
-from .fixed_point import price_table
+from .fixed_point import price_table, raw_table
 from .criteria import CriteriaCompiler
 
 
@@ -123,6 +123,11 @@ def build_location_rules(world, glitch: bool = False) -> dict:
 
     if glitch:
         world._glitch_prices = price_table(helper)
+    else:
+        # Not read by any rule: the export labels the subtrees that price an item with its name, so
+        # the mod can say what a requirement is for ("Crying Obsidian: Bastion Remnant + Chest").
+        world._strict_prices = price_table(helper)
+        world._strict_recipes = raw_table(helper)
     return rules
 
 

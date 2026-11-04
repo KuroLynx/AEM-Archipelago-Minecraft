@@ -26,11 +26,39 @@ public final class LogicExplain {
     /** Routes kept per node; plenty for the best route plus a couple of alternatives. */
     private static final int KEEP = 4;
     private static final String ADVANCEMENT_PREFIX = "Advancement: ";
-    private static final List<Map<String, Integer>> ALWAYS = List.of(Map.of());
+    private static final List<Map<String, Integer>> ALWAYS = List.of(new Route());
     private static final List<Map<String, Integer>> NEVER = List.of();
 
-    /** One requirement of a route, and whether the player already has it. */
-    public record Requirement(String label, boolean have) {}
+    /**
+     * One requirement of a route, whether the player already has it, and the item it is for
+     * ({@code group}, a Minecraft item id from the export's labels, or {@code null} when the location
+     * asks for it directly).
+     */
+    public record Requirement(String label, boolean have, String group) {}
+
+    /**
+     * A route: requirement -> copies needed, plus the item each requirement is for. The innermost
+     * labelled subtree a requirement came from names it (Knowledge: Chest is for the Crying Obsidian
+     * a Bastion chest holds, not for the Respawn Anchor made from it).
+     */
+    private static final class Route extends LinkedHashMap<String, Integer> {
+        final Map<String, String> groups = new HashMap<>();
+
+        Route() {}
+
+        Route(Map<String, Integer> from) {
+            super(from);
+            if (from instanceof Route route) {
+                groups.putAll(route.groups);
+            }
+        }
+
+        static Route of(String name, int count) {
+            Route route = new Route();
+            route.put(name, count);
+            return route;
+        }
+    }
 
     private final LogicGraph graph;
     private final LogicEvaluation evaluation;
@@ -38,6 +66,19 @@ public final class LogicExplain {
     private final Map<String, List<Map<String, Integer>>> reachRoutes = new HashMap<>();
     private final Set<Integer> resolvingRefs = new HashSet<>();
     private final Set<String> resolving = new HashSet<>();
+    /** Items whose recipe is being expanded: a recipe that needs itself again reads the plain price. */
+    private final Set<String> expanding = new HashSet<>();
+    /** Plain mode: factored prices only, no recipes (see refRoutes); its own cache and cycle guard. */
+    private boolean plain;
+    private final Map<Integer, List<Map<String, Integer>>> plainRoutes = new HashMap<>();
+    private final Set<Integer> resolvingPlain = new HashSet<>();
+    /**
+     * Rule nodes walked for the current location. Recipes branch where factored prices do not, and a
+     * few BACAP checks (every food, every effect) would take half a second: past the budget the rest
+     * of the location is explained plain, same routes, fewer item groups.
+     */
+    private static final int RECIPE_BUDGET = 20_000;
+    private int steps;
     /** Bumped whenever a cycle guard cut a branch: a result computed meanwhile is partial, not cached. */
     private int cycleCuts;
 
@@ -55,9 +96,15 @@ public final class LogicExplain {
         if (entry == null) {
             return List.of();
         }
-        List<Map<String, Integer>> routes = product(
-                evaluation.canReachRegion(entry.region()) ? ALWAYS : regionRoutes(entry.region()),
-                routes(entry.rule()));
+        steps = 0;
+        List<Map<String, Integer>> routes;
+        try {
+            routes = product(
+                    evaluation.canReachRegion(entry.region()) ? ALWAYS : regionRoutes(entry.region()),
+                    routes(entry.rule()));
+        } finally {
+            plain = false;
+        }
         List<List<Requirement>> out = new ArrayList<>(routes.size());
         for (Map<String, Integer> route : routes) {
             out.add(requirements(route));
@@ -68,17 +115,19 @@ public final class LogicExplain {
     private List<Requirement> requirements(Map<String, Integer> route) {
         List<Requirement> missing = new ArrayList<>();
         List<Requirement> have = new ArrayList<>();
+        Map<String, String> groups = route instanceof Route r ? r.groups : Map.of();
         route.forEach((name, count) -> {
+            String group = groups.get(name);
             if (count == 0) {
                 String label = name.startsWith(ADVANCEMENT_PREFIX) ? name.substring(ADVANCEMENT_PREFIX.length()) : name;
-                have.add(new Requirement(label, true));   // a route only names reached advancements
+                have.add(new Requirement(label, true, group));   // a route only names reached advancements
                 return;
             }
             int received = evaluation.count(name);
             if (received >= count) {
-                have.add(new Requirement(count == 1 ? name : name + " ×" + count, true));
+                have.add(new Requirement(count == 1 ? name : name + " ×" + count, true, group));
             } else {
-                missing.add(new Requirement(count == 1 ? name : name + " " + received + "/" + count, false));
+                missing.add(new Requirement(count == 1 ? name : name + " " + received + "/" + count, false, group));
             }
         });
         missing.addAll(have);
@@ -88,12 +137,13 @@ public final class LogicExplain {
     // ---- flattening ----
 
     private List<Map<String, Integer>> routes(RuleNode node) {
+        steps++;
         return switch (node) {
             case RuleNode.Const c -> c.value() ? ALWAYS : NEVER;
-            case RuleNode.Has h -> List.of(Map.of(h.item(), h.count()));
+            case RuleNode.Has h -> List.of(Route.of(h.item(), h.count()));
             case RuleNode.Region r -> evaluation.canReachRegion(r.region()) ? ALWAYS : regionRoutes(r.region());
             case RuleNode.Loc l -> evaluation.canReachLocation(l.location())
-                    ? List.of(Map.of(l.location(), 0)) : locationRoutes(l.location());
+                    ? List.of(Route.of(l.location(), 0)) : locationRoutes(l.location());
             case RuleNode.Price p -> evaluation.canReachPrice(p.name()) ? ALWAYS : NEVER;  // glitch rules only
             case RuleNode.And a -> {
                 List<Map<String, Integer>> all = ALWAYS;
@@ -132,29 +182,7 @@ public final class LogicExplain {
                 }
                 yield all;
             }
-            case RuleNode.Ref r -> {
-                if (refRoutes.containsKey(r.id())) {
-                    yield refRoutes.get(r.id());
-                }
-                RuleNode definition = graph.definition(r.id());
-                if (definition == null) {
-                    yield NEVER;
-                }
-                if (!resolvingRefs.add(r.id())) {
-                    cycleCuts++;
-                    yield NEVER;
-                }
-                try {
-                    int cuts = cycleCuts;
-                    List<Map<String, Integer>> result = routes(definition);
-                    if (cuts == cycleCuts) {
-                        refRoutes.put(r.id(), result);
-                    }
-                    yield result;
-                } finally {
-                    resolvingRefs.remove(r.id());
-                }
-            }
+            case RuleNode.Ref r -> refRoutes(r.id());
         };
     }
 
@@ -173,6 +201,7 @@ public final class LogicExplain {
             // 2-3 a four-dimension graph settles in.
             for (int pass = 0; pass < 8; pass++) {
                 refRoutes.clear();       // built against the previous pass's dimension routes
+                plainRoutes.clear();
                 reachRoutes.clear();
                 Map<String, List<Map<String, Integer>>> next = new HashMap<>();
                 for (Map.Entry<String, List<LogicGraph.Edge>> from : graph.regions().entrySet()) {
@@ -192,6 +221,7 @@ public final class LogicExplain {
                 regionRoutes = next;
             }
             refRoutes.clear();           // the last pass may have read the routes before it
+            plainRoutes.clear();
             reachRoutes.clear();
         }
         return regionRoutes.getOrDefault(region, NEVER);
@@ -227,7 +257,80 @@ public final class LogicExplain {
         }
     }
 
+    /**
+     * A ref's routes. A labelled price is explained through its recipe, the same logic before
+     * factoring, so what its ingredients need stays under their own names (Crying Obsidian's Bastion
+     * chest inside the Respawn Anchor). A recipe that comes back round to an item already being
+     * expanded (iron ingot from iron block from iron ingot) reads that item's factored price in
+     * <em>plain</em> mode instead: equivalent logic, its own cache and cycle guard, and no recipes, so
+     * the loop ends there instead of cutting a route.
+     */
+    // ponytail: a ref reached during another item's expansion is cached with that context's grouping;
+    // the routes are the same either way, only which item a requirement is listed under can differ.
+    private List<Map<String, Integer>> refRoutes(int id) {
+        if (steps > RECIPE_BUDGET) {
+            plain = true;   // for the rest of this location (routes(String) resets it)
+        }
+        Map<Integer, List<Map<String, Integer>>> cache = plain ? plainRoutes : refRoutes;
+        if (cache.containsKey(id)) {
+            return cache.get(id);
+        }
+        RuleNode definition = graph.definition(id);
+        if (definition == null) {
+            return NEVER;
+        }
+        String label = graph.label(id);
+        String item = label == null ? null
+                : label.endsWith(" (stack)") ? label.substring(0, label.length() - " (stack)".length()) : label;
+        String group = item == null ? null : item.contains(":") ? item : "minecraft:" + item;
+        RuleNode recipe = plain || label == null ? null : graph.recipe(label);
+        if (recipe != null && expanding.contains(item)) {
+            boolean outer = plain;
+            plain = true;
+            try {
+                return labelled(group, refRoutes(id));
+            } finally {
+                plain = outer;
+            }
+        }
+        Set<Integer> guard = plain ? resolvingPlain : resolvingRefs;
+        if (!guard.add(id)) {
+            cycleCuts++;
+            return NEVER;
+        }
+        if (recipe != null) {
+            expanding.add(item);
+        }
+        try {
+            int cuts = cycleCuts;
+            List<Map<String, Integer>> result = labelled(group, routes(recipe != null ? recipe : definition));
+            if (cuts == cycleCuts) {
+                cache.put(id, result);
+            }
+            return result;
+        } finally {
+            guard.remove(id);
+            if (recipe != null) {
+                expanding.remove(item);
+            }
+        }
+    }
+
     // ---- route algebra ----
+
+    /** {@code routes} with every requirement not yet named for an item named for {@code item}. */
+    private static List<Map<String, Integer>> labelled(String item, List<Map<String, Integer>> routes) {
+        if (item == null || routes.isEmpty() || routes == ALWAYS) {
+            return routes;
+        }
+        List<Map<String, Integer>> out = new ArrayList<>(routes.size());
+        for (Map<String, Integer> route : routes) {
+            Route copy = new Route(route);
+            copy.keySet().forEach(name -> copy.groups.putIfAbsent(name, item));
+            out.add(copy);
+        }
+        return out;
+    }
 
     /** Every route of {@code a} combined with every route of {@code b}, pruned. */
     private List<Map<String, Integer>> product(List<Map<String, Integer>> a, List<Map<String, Integer>> b) {
@@ -240,8 +343,11 @@ public final class LogicExplain {
         List<Map<String, Integer>> all = new ArrayList<>(a.size() * b.size());
         for (Map<String, Integer> left : a) {
             for (Map<String, Integer> right : b) {
-                Map<String, Integer> merged = new LinkedHashMap<>(left);
+                Route merged = new Route(left);
                 right.forEach((name, count) -> merged.merge(name, count, Math::max));
+                if (right instanceof Route r) {
+                    r.groups.forEach(merged.groups::putIfAbsent);
+                }
                 all.add(merged);
             }
         }
