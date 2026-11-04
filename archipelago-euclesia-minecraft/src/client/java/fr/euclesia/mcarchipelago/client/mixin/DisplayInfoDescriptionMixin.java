@@ -71,12 +71,14 @@ public abstract class DisplayInfoDescriptionMixin {
     private static final int ARCHIPELAGO_EUCLESIA$ALTERNATIVES = 2;
 
     /**
-     * Below a location tile's description: why it has its colour, as its cheapest route.
+     * Below a location tile's description: why it has its colour, as a checklist of its cheapest
+     * route, then (red/yellow tiles) what each alternative route would need instead.
      * <pre>
      * Requires:
-     *  Knowledge: Brush                       (green: have)
-     *  AND Progressive Material Handling 0/4  (red: missing)
-     *  OR Structure Unlock: Village + ...     (an alternative's missing items; red/yellow tiles only)
+     *  ✘ Entity Unlock: Parrot          (red: missing)
+     *  ✔ Knowledge: Pickaxe Handling    (green: have)
+     * Or instead:
+     *  ✘ Knowledge: Blast Furnace
      * </pre>
      * Client render thread only: in singleplayer the integrated server encodes the same display
      * through this getter, and the lines would arrive twice.
@@ -98,38 +100,31 @@ public abstract class DisplayInfoDescriptionMixin {
             return;
         }
         text.append(Component.translatable("gui.aem.logic.requires").withStyle(ChatFormatting.GRAY));
-        for (int i = 0; i < best.size(); i++) {
-            text.append("\n ");
-            if (i > 0) {
-                text.append(Component.translatable("gui.aem.logic.and").withStyle(ChatFormatting.DARK_GRAY)).append(" ");
-            }
-            text.append(archipelago_euclesia$requirement(best.get(i)));
-        }
+        best.forEach(requirement -> archipelago_euclesia$line(text, requirement));
         if (!explanation.inLogic()) {
             // Alternatives by what each would still need instead, only those that get around something
             // the best route is missing: one that needs all of it and more adds nothing.
             java.util.Set<String> bestMissing = new java.util.HashSet<>();
             best.stream().filter(r -> !r.have()).forEach(r -> bestMissing.add(r.label()));
-            List<List<LogicExplain.Requirement>> others = explanation.routes().stream().skip(1)
+            explanation.routes().stream().skip(1)
                     .map(route -> route.stream().filter(r -> !r.have()).toList())
                     .filter(missing -> !missing.stream().map(LogicExplain.Requirement::label).toList()
                             .containsAll(bestMissing))
                     .distinct()
                     .limit(ARCHIPELAGO_EUCLESIA$ALTERNATIVES)
-                    .toList();
-            for (List<LogicExplain.Requirement> missing : others) {
-                text.append("\n ").append(Component.translatable("gui.aem.logic.or").withStyle(ChatFormatting.DARK_GRAY));
-                for (int i = 0; i < missing.size(); i++) {
-                    text.append(i == 0 ? " " : " + ").append(archipelago_euclesia$requirement(missing.get(i)));
-                }
-            }
+                    .forEach(missing -> {
+                        text.append("\n").append(Component.translatable("gui.aem.logic.or_instead")
+                                .withStyle(ChatFormatting.GRAY));
+                        missing.forEach(requirement -> archipelago_euclesia$line(text, requirement));
+                    });
         }
         cir.setReturnValue(text);
     }
 
-    private static Component archipelago_euclesia$requirement(LogicExplain.Requirement requirement) {
-        return Component.literal(requirement.label())
-                .withStyle(requirement.have() ? ChatFormatting.GREEN : ChatFormatting.RED);
+    /** One checklist line: a tick and the name in green when you have it, a cross in red when not. */
+    private static void archipelago_euclesia$line(MutableComponent text, LogicExplain.Requirement requirement) {
+        text.append(Component.literal("\n " + (requirement.have() ? "\u2714 " : "\u2718 ") + requirement.label())
+                .withStyle(requirement.have() ? ChatFormatting.GREEN : ChatFormatting.RED));
     }
 
     /** The item's AP name in its AP colour, or the original description when the name is unknown. */
