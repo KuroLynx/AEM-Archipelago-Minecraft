@@ -1,6 +1,9 @@
 package fr.euclesia.mcarchipelago.client.mixin;
 
 import fr.euclesia.mcarchipelago.AEM;
+import fr.euclesia.mcarchipelago.client.logic.LogicExplain;
+import fr.euclesia.mcarchipelago.client.logic.LogicProvider;
+import fr.euclesia.mcarchipelago.client.logic.LogicProviders;
 import fr.euclesia.mcarchipelago.client.utils.MixinTargets;
 import fr.euclesia.mcarchipelago.registry.AEMRegistries;
 import fr.euclesia.mcarchipelago.registry.APTrackerRegistry;
@@ -64,13 +67,21 @@ public abstract class DisplayInfoDescriptionMixin {
                 .withStyle(ChatFormatting.WHITE)); // the joining words; each argument keeps its own colour
     }
 
-    private static final int ARCHIPELAGO_EUCLESIA$MAX_LINES = 4;
+    // Lines for the best route, then alternative routes, before "+N more".
+    private static final int ARCHIPELAGO_EUCLESIA$ROUTE_LINES = 5;
+    private static final int ARCHIPELAGO_EUCLESIA$ALTERNATIVES = 2;
+    private static final int ARCHIPELAGO_EUCLESIA$ALTERNATIVE_ITEMS = 3;
 
     /**
-     * Below a location tile's description: why it has its colour. Green lists the route in use
-     * ("In logic with:"), red and yellow what is still missing ("Needs:"), one item per line, the
-     * heading in the tile's own colour. Client render thread only: in singleplayer the integrated
-     * server encodes the same display through this getter, and the lines would arrive twice.
+     * Below a location tile's description: why it has its colour, as its cheapest route.
+     * <pre>
+     * Requires:
+     *  Knowledge: Brush                       (green: have)
+     *  AND Progressive Material Handling 0/4  (red: missing)
+     *  OR Structure Unlock: Village + ...     (an alternative's missing items; red/yellow tiles only)
+     * </pre>
+     * Client render thread only: in singleplayer the integrated server encodes the same display
+     * through this getter, and the lines would arrive twice.
      */
     @Inject(method = MixinTargets.DISPLAY_DESCRIPTION, at = @At("RETURN"), cancellable = true)
     private void archipelago_euclesia$logicLines(CallbackInfoReturnable<Component> cir) {
@@ -78,24 +89,60 @@ public abstract class DisplayInfoDescriptionMixin {
         if (id == null || !net.minecraft.client.Minecraft.getInstance().isSameThread()) {
             return;
         }
-        fr.euclesia.mcarchipelago.client.logic.LogicProvider.Explanation explanation =
-                fr.euclesia.mcarchipelago.client.logic.LogicProviders.explain(id);
-        if (explanation == null || explanation.labels().isEmpty()) {
+        LogicProvider.Explanation explanation = LogicProviders.explain(id);
+        if (explanation == null || explanation.routes().isEmpty()) {
             return;
         }
-        List<String> labels = explanation.labels();
-        MutableComponent text = cir.getReturnValue().copy().append("\n").append(Component.translatable(
-                explanation.missing() ? "gui.aem.logic.needs" : "gui.aem.logic.route")
-                .withStyle(explanation.missing() ? ChatFormatting.RED : ChatFormatting.GREEN));
-        int shown = labels.size() > ARCHIPELAGO_EUCLESIA$MAX_LINES ? ARCHIPELAGO_EUCLESIA$MAX_LINES - 1 : labels.size();
-        for (String label : labels.subList(0, shown)) {
-            text.append(Component.literal("\n \u2022 " + label).withStyle(ChatFormatting.GRAY));
+        MutableComponent text = cir.getReturnValue().copy().append("\n");
+        List<LogicExplain.Requirement> best = explanation.routes().get(0);
+        if (best.isEmpty()) {
+            cir.setReturnValue(text.append(Component.translatable("gui.aem.logic.free").withStyle(ChatFormatting.GREEN)));
+            return;
         }
-        if (shown < labels.size()) {
-            text.append(Component.literal("\n ").append(Component.translatable("gui.aem.logic.more", labels.size() - shown))
-                    .withStyle(ChatFormatting.DARK_GRAY, ChatFormatting.ITALIC));
+        text.append(Component.translatable("gui.aem.logic.requires").withStyle(ChatFormatting.GRAY));
+        int shown = best.size() > ARCHIPELAGO_EUCLESIA$ROUTE_LINES ? ARCHIPELAGO_EUCLESIA$ROUTE_LINES - 1 : best.size();
+        for (int i = 0; i < shown; i++) {
+            text.append("\n ");
+            if (i > 0) {
+                text.append(Component.translatable("gui.aem.logic.and").withStyle(ChatFormatting.DARK_GRAY)).append(" ");
+            }
+            text.append(archipelago_euclesia$requirement(best.get(i)));
+        }
+        if (shown < best.size()) {
+            text.append("\n ").append(Component.translatable("gui.aem.logic.and").withStyle(ChatFormatting.DARK_GRAY))
+                    .append(" ").append(Component.translatable("gui.aem.logic.more", best.size() - shown)
+                            .withStyle(ChatFormatting.DARK_GRAY, ChatFormatting.ITALIC));
+        }
+        if (!explanation.inLogic()) {
+            // Alternatives by what each would still need instead, only those that get around something
+            // the best route is missing: one that needs all of it and more adds nothing.
+            java.util.Set<String> bestMissing = new java.util.HashSet<>();
+            best.stream().filter(r -> !r.have()).forEach(r -> bestMissing.add(r.label()));
+            List<List<LogicExplain.Requirement>> others = explanation.routes().stream().skip(1)
+                    .map(route -> route.stream().filter(r -> !r.have()).toList())
+                    .filter(missing -> !missing.stream().map(LogicExplain.Requirement::label).toList()
+                            .containsAll(bestMissing))
+                    .distinct()
+                    .limit(ARCHIPELAGO_EUCLESIA$ALTERNATIVES)
+                    .toList();
+            for (List<LogicExplain.Requirement> missing : others) {
+                text.append("\n ").append(Component.translatable("gui.aem.logic.or").withStyle(ChatFormatting.DARK_GRAY));
+                int items = Math.min(missing.size(), ARCHIPELAGO_EUCLESIA$ALTERNATIVE_ITEMS);
+                for (int i = 0; i < items; i++) {
+                    text.append(i == 0 ? " " : " + ").append(archipelago_euclesia$requirement(missing.get(i)));
+                }
+                if (items < missing.size()) {
+                    text.append(" ").append(Component.translatable("gui.aem.logic.more", missing.size() - items)
+                            .withStyle(ChatFormatting.DARK_GRAY, ChatFormatting.ITALIC));
+                }
+            }
         }
         cir.setReturnValue(text);
+    }
+
+    private static Component archipelago_euclesia$requirement(LogicExplain.Requirement requirement) {
+        return Component.literal(requirement.label())
+                .withStyle(requirement.have() ? ChatFormatting.GREEN : ChatFormatting.RED);
     }
 
     /** The item's AP name in its AP colour, or the original description when the name is unknown. */

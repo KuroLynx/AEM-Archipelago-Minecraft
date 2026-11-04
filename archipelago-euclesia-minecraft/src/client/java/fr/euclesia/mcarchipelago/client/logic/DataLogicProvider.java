@@ -110,9 +110,8 @@ public final class DataLogicProvider implements LogicProvider {
         if (locationName == null) {
             return null;
         }
-        LogicExplain explain = currentEvaluation(client, graph).explain();
-        boolean missing = state != LogicState.IN_LOGIC;
-        return new Explanation(missing, missing ? explain.missing(locationName) : explain.route(locationName));
+        return new Explanation(state == LogicState.IN_LOGIC,
+                currentEvaluation(client, graph).explain().routes(locationName));
     }
 
     /**

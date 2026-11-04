@@ -20,13 +20,13 @@ public interface LogicProvider {
     LogicState stateFor(Identifier advancementId);
 
     /**
-     * Why a tile has its colour, in item names: an in-logic tile's route, an out-of-logic (or
-     * glitchable) tile's missing items. {@code null} when there is nothing to explain.
+     * Why a tile has its colour: the location's cheapest routes, best first (see {@link LogicExplain}).
+     * {@code null} when there is nothing to explain (no location, or already checked).
      */
     default Explanation explain(Identifier advancementId) {
         return null;
     }
 
-    /** {@code missing}: the labels are what is still lacking rather than the route in use. */
-    record Explanation(boolean missing, java.util.List<String> labels) {}
+    /** {@code inLogic}: the tile is green, so the best route is the one in use. */
+    record Explanation(boolean inLogic, java.util.List<java.util.List<LogicExplain.Requirement>> routes) {}
 }
