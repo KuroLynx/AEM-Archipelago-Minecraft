@@ -6,7 +6,7 @@ from worlds.generic.Rules import set_rule
 from ..data import MCEntityCategory
 from ..content.registry import overlay_packs
 from .acquisition import RuleHelper
-from .ast import And, Const, Or, and_
+from .ast import And, Const, Or, PriceRef, ReachLocation, and_
 from .constants import *
 from .engine import collect_advancement_rules, collect_entity_rules
 from .fixed_point import price_table, raw_table
@@ -189,7 +189,11 @@ def _chain_parents(helper, rules: dict, parent_of: dict) -> None:
     rule_dicts = {name: rule.to_dict() for name, rule in rules.items()}
     full = frozenset(_PLACEMENT_REGIONS)
     chained = {}
-    for child, parent in pairs.items():
+    refs_memo: dict = {}
+    graph = {name: _loc_refs(rule, refs_memo) for name, rule in rules.items()}
+    graph.update({("price", name): _loc_refs(price, refs_memo)
+                  for name, price in price_table(helper).items() if price is not None})
+    for child, parent in sorted(pairs.items()):   # sorted: which of two conflicting pairs wins is stable
         region = placement[parent]
         if region != MENU_REGION and _rule_true_in(rule_dicts[child], full - {region}, rule_dicts, {}):
             continue   # the child does not provably need the parent's region
@@ -198,8 +202,45 @@ def _chain_parents(helper, rules: dict, parent_of: dict) -> None:
             others = [c for c in rest if c is not conjunct]
             if _implies(helper.all_of(rules[parent], *others), conjunct, memo):
                 rest = others
+        # The new reached(parent) edge must not close a loop: if the parent's rule reaches the child
+        # (directly or through other locations, earlier rewrites included), the pair has no base case
+        # and AP's can_reach_location would recurse forever. rest only drops edges, so this is the only
+        # edge that can add a cycle.
+        if _reaches(graph, parent, child):
+            continue
         chained[child] = helper.all_of(helper.reached(parent), *rest)
+        graph[child] = _loc_refs(chained[child], refs_memo)
     rules.update(chained)
+
+
+def _loc_refs(rule, memo: dict) -> frozenset:
+    """The graph nodes a rule reads directly: location names (loc nodes) and ("price", name) for a
+    glitch PriceRef. Prices are nodes of their own, so a price cycle needs no special case. Memoized
+    by node identity: nodes are interned and shared across rules."""
+    hit = memo.get(id(rule))
+    if hit is None:
+        if type(rule) is ReachLocation:
+            hit = frozenset((rule.location,))
+        elif type(rule) is PriceRef:
+            hit = frozenset((("price", rule.name),))
+        else:
+            hit = frozenset().union(*(_loc_refs(c, memo) for c in getattr(rule, "children", ())))
+        memo[id(rule)] = hit
+    return hit
+
+
+def _reaches(graph: dict, start: str, goal: str) -> bool:
+    """Whether ``goal`` is reachable from ``start`` along the location/price reference graph."""
+    seen, stack = {start}, [start]
+    while stack:
+        node = stack.pop()
+        if node == goal:
+            return True
+        for nxt in graph.get(node, ()):
+            if nxt not in seen:
+                seen.add(nxt)
+                stack.append(nxt)
+    return False
 
 
 # The always-reachable origin region (MCRegion.MENU): a location placed here is gated by its rule
