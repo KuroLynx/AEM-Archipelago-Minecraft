@@ -110,8 +110,9 @@ public final class DataLogicProvider implements LogicProvider {
         if (locationName == null) {
             return null;
         }
-        return new Explanation(state == LogicState.IN_LOGIC,
-                currentEvaluation(client, graph).explain().routes(locationName));
+        LogicExplain explain = currentEvaluation(client, graph).explain();
+        return new Explanation(state == LogicState.IN_LOGIC, explain.routes(locationName),
+                state == LogicState.GLITCHABLE ? explain.glitchRoutes(locationName) : java.util.List.of());
     }
 
     /**

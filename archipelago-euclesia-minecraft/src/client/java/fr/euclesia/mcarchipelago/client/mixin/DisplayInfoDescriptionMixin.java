@@ -72,7 +72,8 @@ public abstract class DisplayInfoDescriptionMixin {
 
     /**
      * Below a location tile's description: why it has its colour, as a checklist of its cheapest
-     * route, then (red/yellow tiles) what each alternative route would need instead.
+     * route, then (red/yellow tiles) what each alternative route would need instead. A yellow tile
+     * first shows its glitch route, under "With glitches:".
      * <pre>
      * Requires:
      *  ✘ Entity Unlock: Parrot          (red: missing)
@@ -90,10 +91,24 @@ public abstract class DisplayInfoDescriptionMixin {
             return;
         }
         LogicProvider.Explanation explanation = LogicProviders.explain(id);
-        if (explanation == null || explanation.routes().isEmpty()) {
+        if (explanation == null || explanation.routes().isEmpty() && explanation.glitchRoutes().isEmpty()) {
             return;
         }
         MutableComponent text = cir.getReturnValue().copy().append("\n");
+        if (!explanation.glitchRoutes().isEmpty()) {
+            // Yellow: the glitch route is the path in use, then the strict route it gets around.
+            text.append(Component.translatable("gui.aem.logic.glitch").withStyle(ChatFormatting.YELLOW));
+            List<LogicExplain.Requirement> glitch = explanation.glitchRoutes().get(0);
+            if (glitch.isEmpty()) {
+                text.append(" ").append(Component.translatable("gui.aem.logic.free").withStyle(ChatFormatting.GREEN));
+            }
+            archipelago_euclesia$lines(text, glitch);
+            if (explanation.routes().isEmpty()) {
+                cir.setReturnValue(text);
+                return;
+            }
+            text.append("\n");
+        }
         List<LogicExplain.Requirement> best = explanation.routes().get(0);
         if (best.isEmpty()) {
             cir.setReturnValue(text.append(Component.translatable("gui.aem.logic.free").withStyle(ChatFormatting.GREEN)));
@@ -147,8 +162,14 @@ public abstract class DisplayInfoDescriptionMixin {
         });
     }
 
-    /** One line: a tick and the name in green when you have it, a cross in red when not. */
+    /**
+     * One line: a tick and the name in green when you have it, a cross in red when not. A label that
+     * is an item id (a glitch price met, "minecraft:iron_ingot") shows the item's name.
+     */
     private static void archipelago_euclesia$line(MutableComponent text, String indent, String label, boolean have) {
+        if (label.contains(":") && Identifier.tryParse(label) != null) {
+            label = archipelago_euclesia$itemName(label);
+        }
         text.append(Component.literal("\n" + indent + (have ? "\u2714 " : "\u2718 ") + label)
                 .withStyle(have ? ChatFormatting.GREEN : ChatFormatting.RED));
     }

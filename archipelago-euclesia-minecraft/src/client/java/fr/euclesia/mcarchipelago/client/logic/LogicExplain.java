@@ -16,8 +16,13 @@ import java.util.Set;
  * <p>A rule is flattened into its cheapest <em>routes</em>: sets of requirements that together
  * satisfy it, an item mapped to the copies needed (an advancement it leans on maps to 0). Routes are
  * ranked by the copies still missing, then by size, and only the best {@link #KEEP} survive each node,
- * so a rule with thousands of combinations stays a handful. A dimension or advancement not yet
- * reached is expanded into the routes that reach it, so a route always ends in items to find.
+ * so a rule with thousands of combinations stays a handful. A dimension is expanded into the routes
+ * that reach it from the origin, reached or not, so a green tile shows the items of the path it uses;
+ * an advancement not yet reached is expanded the same way, so a route always ends in items to find.
+ *
+ * <p>The glitch twin ({@link #glitchRoutes}) explains a yellow tile the way
+ * {@link LogicEvaluation#isGlitchable} decides it: the location's glitch rule, regions through the
+ * glitch entrances too, a solved price as a requirement met, and only strict-reached advancements.
  *
  * <p>Bound to one {@link LogicEvaluation} snapshot (rankings read the received counts), so its caches
  * stay valid until the next item or check, when the evaluation and this are rebuilt.
@@ -62,6 +67,9 @@ public final class LogicExplain {
 
     private final LogicGraph graph;
     private final LogicEvaluation evaluation;
+    /** Explains the glitch route (see the class doc); a separate instance, so separate caches. */
+    private final boolean glitch;
+    private LogicExplain glitchTwin;
     private final Map<Integer, List<Map<String, Integer>>> refRoutes = new HashMap<>();
     private final Map<String, List<Map<String, Integer>>> reachRoutes = new HashMap<>();
     private final Set<Integer> resolvingRefs = new HashSet<>();
@@ -83,8 +91,21 @@ public final class LogicExplain {
     private int cycleCuts;
 
     LogicExplain(LogicGraph graph, LogicEvaluation evaluation) {
+        this(graph, evaluation, false);
+    }
+
+    private LogicExplain(LogicGraph graph, LogicEvaluation evaluation, boolean glitch) {
         this.graph = graph;
         this.evaluation = evaluation;
+        this.glitch = glitch;
+    }
+
+    /** {@link #routes(String)} by the glitch rule: the route that makes a tile yellow. */
+    public List<List<Requirement>> glitchRoutes(String location) {
+        if (glitchTwin == null) {
+            glitchTwin = new LogicExplain(graph, evaluation, true);
+        }
+        return glitchTwin.routes(location);
     }
 
     /**
@@ -97,11 +118,10 @@ public final class LogicExplain {
             return List.of();
         }
         steps = 0;
+        RuleNode rule = glitch ? graph.glitchRule(location) : null;
         List<Map<String, Integer>> routes;
         try {
-            routes = product(
-                    evaluation.canReachRegion(entry.region()) ? ALWAYS : regionRoutes(entry.region()),
-                    routes(entry.rule()));
+            routes = product(regionRoutes(entry.region()), routes(rule != null ? rule : entry.rule()));
         } finally {
             plain = false;
         }
@@ -141,10 +161,13 @@ public final class LogicExplain {
         return switch (node) {
             case RuleNode.Const c -> c.value() ? ALWAYS : NEVER;
             case RuleNode.Has h -> List.of(Route.of(h.item(), h.count()));
-            case RuleNode.Region r -> evaluation.canReachRegion(r.region()) ? ALWAYS : regionRoutes(r.region());
-            case RuleNode.Loc l -> evaluation.canReachLocation(l.location())
-                    ? List.of(Route.of(l.location(), 0)) : locationRoutes(l.location());
-            case RuleNode.Price p -> evaluation.canReachPrice(p.name()) ? ALWAYS : NEVER;  // glitch rules only
+            case RuleNode.Region r -> regionRoutes(r.region());
+            // A glitch route leans on strict-reached advancements only (see isGlitchable).
+            case RuleNode.Loc l -> evaluation.canReachLocation(l.location()) ? List.of(Route.of(l.location(), 0))
+                    : glitch ? NEVER : locationRoutes(l.location());
+            // Glitch rules only: a solved price is met, listed by its item id (the tile shows its name).
+            case RuleNode.Price p -> evaluation.canReachPrice(p.name())
+                    ? List.of(Route.of(priceItem(p.name()), 0)) : NEVER;
             case RuleNode.And a -> {
                 List<Map<String, Integer>> all = ALWAYS;
                 for (RuleNode child : a.children()) {
@@ -187,14 +210,18 @@ public final class LogicExplain {
     }
 
     /**
-     * Routes into each dimension not yet reached, solved once per snapshot as a fixed point: a
-     * dimension's entrance can need an advancement inside another unreached one (a Nether start
-     * reaches the Overworld through Nether advancements, and back), so they are refined together from
-     * "no route" until a pass changes nothing, the way {@link LogicEvaluation} solves reachability.
+     * Routes into each dimension from the origin (the only free one), reached or not, solved once per
+     * snapshot as a fixed point: a dimension's entrance can need an advancement inside another one (a
+     * Nether start reaches the Overworld through Nether advancements, and back), so they are refined
+     * together from "no route" until a pass changes nothing, the way {@link LogicEvaluation} solves
+     * reachability. The glitch twin walks the glitch entrances too.
      */
     private Map<String, List<Map<String, Integer>>> regionRoutes;
 
     private List<Map<String, Integer>> regionRoutes(String region) {
+        if (region.equals(graph.origin())) {
+            return ALWAYS;
+        }
         if (regionRoutes == null) {
             regionRoutes = new HashMap<>();
             // ponytail: capped passes; pruning to KEEP could in theory oscillate, 8 is far past the
@@ -204,13 +231,15 @@ public final class LogicExplain {
                 plainRoutes.clear();
                 reachRoutes.clear();
                 Map<String, List<Map<String, Integer>>> next = new HashMap<>();
-                for (Map.Entry<String, List<LogicGraph.Edge>> from : graph.regions().entrySet()) {
-                    List<Map<String, Integer>> source = evaluation.canReachRegion(from.getKey()) ? ALWAYS
-                            : regionRoutes.getOrDefault(from.getKey(), NEVER);
-                    for (LogicGraph.Edge edge : from.getValue()) {
-                        if (!evaluation.canReachRegion(edge.to()) && !source.isEmpty()) {
-                            next.computeIfAbsent(edge.to(), key -> new ArrayList<>())
-                                    .addAll(product(source, routes(edge.rule())));
+                for (Map<String, List<LogicGraph.Edge>> edges : glitch
+                        ? List.of(graph.regions(), graph.glitchRegions()) : List.of(graph.regions())) {
+                    for (Map.Entry<String, List<LogicGraph.Edge>> from : edges.entrySet()) {
+                        List<Map<String, Integer>> source = regionRoutes(from.getKey());
+                        for (LogicGraph.Edge edge : from.getValue()) {
+                            if (!edge.to().equals(graph.origin()) && !source.isEmpty()) {
+                                next.computeIfAbsent(edge.to(), key -> new ArrayList<>())
+                                        .addAll(product(source, routes(edge.rule())));
+                            }
                         }
                     }
                 }
@@ -232,9 +261,13 @@ public final class LogicExplain {
         if (entry == null) {
             return NEVER;
         }
-        return reach("loc:" + location, () -> product(
-                evaluation.canReachRegion(entry.region()) ? ALWAYS : regionRoutes(entry.region()),
-                routes(entry.rule())));
+        return reach("loc:" + location, () -> product(regionRoutes(entry.region()), routes(entry.rule())));
+    }
+
+    /** A price's item id ("iron_ingot (stack)" -> "minecraft:iron_ingot"), the way labels name groups. */
+    private static String priceItem(String price) {
+        String item = price.endsWith(" (stack)") ? price.substring(0, price.length() - " (stack)".length()) : price;
+        return item.contains(":") ? item : "minecraft:" + item;
     }
 
     private List<Map<String, Integer>> reach(String key, java.util.function.Supplier<List<Map<String, Integer>>> compute) {

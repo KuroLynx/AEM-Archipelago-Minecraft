@@ -27,6 +27,10 @@ public interface LogicProvider {
         return null;
     }
 
-    /** {@code inLogic}: the tile is green, so the best route is the one in use. */
-    record Explanation(boolean inLogic, java.util.List<java.util.List<LogicExplain.Requirement>> routes) {}
+    /**
+     * {@code inLogic}: the tile is green, so the best route is the one in use. {@code glitchRoutes}: a
+     * yellow tile's glitch routes, best first (the path in use); empty for other tiles.
+     */
+    record Explanation(boolean inLogic, java.util.List<java.util.List<LogicExplain.Requirement>> routes,
+                       java.util.List<java.util.List<LogicExplain.Requirement>> glitchRoutes) {}
 }

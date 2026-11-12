@@ -157,6 +157,7 @@
   "gui.aem.logic.requires": "Requires:",
   "gui.aem.logic.free": "No requirements",
   "gui.aem.logic.or_instead": "Or instead:",
+  "gui.aem.logic.glitch": "With glitches:",
   "gui.aem.tracker_section.passive": "Passive",
   "gui.aem.tracker_section.hostile": "Hostile",
   "gui.aem.tracker_section.neutral": "Neutral",
