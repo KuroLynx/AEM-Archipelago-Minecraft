@@ -572,6 +572,18 @@ class MCWorld(World):
 
         active_location_count = len(self._get_active_locations())
 
+        # Nether start: the player spawns with no food, and Hoglin is the Nether's only food mob.
+        # "Advancement: Nether" is granted by the start teleport on tick one, so the Hoglin unlock
+        # goes there, out of the shuffle. Only when both exist this seed; otherwise nothing changes.
+        nether_root = f"{ADVANCEMENT_PREFIX}{A_NETHER_ROOT}"
+        if (self.options.start_dimension.value == StartDimension.option_nether
+                and nether_root in self._get_active_locations()):
+            hoglin = next((item for item in pool if item.name == f"{ENTITY_UNLOCK_PREFIX}{E_HOGLIN}"), None)
+            if hoglin is not None:
+                pool.remove(hoglin)
+                self.multiworld.get_location(nether_root, self.player).place_locked_item(hoglin)
+                active_location_count -= 1
+
         if len(pool) > active_location_count:
             raise Exception(self._pool_overflow_message(pool, active_location_count))
 
