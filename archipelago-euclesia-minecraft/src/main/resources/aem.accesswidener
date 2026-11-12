@@ -1,0 +1,8 @@
+accessWidener v2 official
+
+# AdvancementsScreenMixin moves tabs to new slots so the Archipelago tabs come first.
+accessible class net/minecraft/client/gui/screens/advancements/AdvancementTabType
+accessible field net/minecraft/client/gui/screens/advancements/AdvancementTab type Lnet/minecraft/client/gui/screens/advancements/AdvancementTabType;
+mutable field net/minecraft/client/gui/screens/advancements/AdvancementTab type Lnet/minecraft/client/gui/screens/advancements/AdvancementTabType;
+accessible field net/minecraft/client/gui/screens/advancements/AdvancementTab index I
+mutable field net/minecraft/client/gui/screens/advancements/AdvancementTab index I
