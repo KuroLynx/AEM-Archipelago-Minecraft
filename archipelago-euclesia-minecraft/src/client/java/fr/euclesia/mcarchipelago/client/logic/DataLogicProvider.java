@@ -93,6 +93,28 @@ public final class DataLogicProvider implements LogicProvider {
         return stateFrom(currentEvaluation(client, graph), locationName);
     }
 
+    @Override
+    public Explanation explain(Identifier advancementId) {
+        ArchipelagoClient client = AEM.ARCHIPELAGO.client();
+        LogicState state = stateFor(advancementId);
+        if (state != LogicState.IN_LOGIC && state != LogicState.OUT_OF_LOGIC && state != LogicState.GLITCHABLE) {
+            return null;
+        }
+        LogicGraph graph = currentGraph(client);
+        if (graph == null) {
+            return null;
+        }
+        String gameId = advancementId.toString();
+        APTrackerRegistry.Tracker tracker = client.registries().apTrackers().get(gameId);
+        String locationName = tracker != null ? tracker.locationName() : graph.locationNameForGameId(gameId);
+        if (locationName == null) {
+            return null;
+        }
+        LogicExplain explain = currentEvaluation(client, graph).explain();
+        return new Explanation(state == LogicState.IN_LOGIC, explain.routes(locationName),
+                state == LogicState.GLITCHABLE ? explain.glitchRoutes(locationName) : java.util.List.of());
+    }
+
     /**
      * Green when strict logic reaches it, YELLOW when only a route the randomizer refused to count on
      * does (a rare drop, a non-progression structure's chest, a Wandering Trader), red otherwise.

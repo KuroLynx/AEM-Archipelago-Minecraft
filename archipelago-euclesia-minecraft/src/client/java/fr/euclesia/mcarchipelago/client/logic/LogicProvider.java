@@ -18,4 +18,19 @@ public interface LogicProvider {
      * @return the reachability state for the matching location, never {@code null}
      */
     LogicState stateFor(Identifier advancementId);
+
+    /**
+     * Why a tile has its colour: the location's cheapest routes, best first (see {@link LogicExplain}).
+     * {@code null} when there is nothing to explain (no location, or already checked).
+     */
+    default Explanation explain(Identifier advancementId) {
+        return null;
+    }
+
+    /**
+     * {@code inLogic}: the tile is green, so the best route is the one in use. {@code glitchRoutes}: a
+     * yellow tile's glitch routes, best first (the path in use); empty for other tiles.
+     */
+    record Explanation(boolean inLogic, java.util.List<java.util.List<LogicExplain.Requirement>> routes,
+                       java.util.List<java.util.List<LogicExplain.Requirement>> glitchRoutes) {}
 }

@@ -26,4 +26,9 @@ public final class LogicProviders {
         LogicState state = active.stateFor(advancementId);
         return state == null ? LogicState.UNKNOWN : state;
     }
+
+    /** See {@link LogicProvider#explain}; {@code null} when there is nothing to explain. */
+    public static LogicProvider.Explanation explain(Identifier advancementId) {
+        return active.explain(advancementId);
+    }
 }
