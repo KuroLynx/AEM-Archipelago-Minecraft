@@ -329,9 +329,11 @@ class MCWorld(World):
             # Challenge frames yes, BACAP's "Super Challenges" tab no. Those 41 are all
             # frame=challenge, so the frame alone cannot separate them — the tab can. Addressed by
             # tab rather than by a hand-kept id list so BACAP can add to it without us following.
+            # A reused vanilla location follows BACAP's tab when blazeandcave is on (it can reparent).
+            tabs = self.content.BACAP_REWRITE_TAB if self.options.blazeandcave else {}
             locations = {
                 name: loc_data for name, loc_data in locations.items()
-                if loc_data.tab != BACAP_CHALLENGES_TAB
+                if tabs.get(loc_data.game_id, loc_data.tab) != BACAP_CHALLENGES_TAB
             }
 
         return locations

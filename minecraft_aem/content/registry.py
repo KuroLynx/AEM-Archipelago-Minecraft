@@ -469,6 +469,19 @@ def load_structures(pack_name: str, id_start: int = 0) -> dict[str, MCStructureD
     return {row["game_id"]: _struct_record(row, id_start + index) for index, row in enumerate(rows)}
 
 
+def _root_tab(manifest: dict, advancement_id: str) -> str:
+    """The tab an advancement shows on in game: the ``tab`` of the root of its parent chain. A datapack
+    can reparent an advancement onto another tab (BACAP hangs ``minecraft:nether/all_effects`` under
+    its "Super Challenges" tab), so the id path alone is not enough. The walk stops at a missing parent
+    or a cycle; the advancement's own tab is the fallback when that root has none."""
+    seen = {advancement_id}
+    current = advancement_id
+    while (parent := manifest[current].get("parent")) in manifest and parent not in seen:
+        seen.add(parent)
+        current = parent
+    return manifest[current].get("tab") or manifest[advancement_id].get("tab") or ""
+
+
 def load_manifest_advancements(pack_name: str, id_base: int, region: str = "Overworld",
                                reserved: frozenset = frozenset(),
                                skip_game_ids: frozenset = frozenset(),
@@ -513,6 +526,9 @@ def load_manifest_advancements(pack_name: str, id_base: int, region: str = "Over
         frame = entry.get("frame")
         if tab in skip_tabs or frame in skip_frame_tabs.get(tab, ()):
             continue
+        # Skips go by the id's own tab (``technical`` plumbing stays out wherever it hangs); the
+        # stored tab is the in-game one, the root of the parent chain.
+        tab = _root_tab(manifest, advancement_id)
         title = entry.get("title")
         location_name = f"{ADVANCEMENT_PREFIX}{title}" if title else None
         if location_name is None or location_name in used:
@@ -524,7 +540,7 @@ def load_manifest_advancements(pack_name: str, id_base: int, region: str = "Over
             region=region,
             game_id=advancement_id,
             challenge=frame == "challenge" or tab in challenge_tabs,
-            tab=tab or "",
+            tab=tab,
         )
     return locations
 
@@ -558,6 +574,14 @@ def load_manifest_challenge(pack_name: str) -> dict[str, bool]:
         manifest = json.load(handle)
     return {advancement_id: entry.get("frame") == "challenge"
             for advancement_id, entry in manifest.items()}
+
+
+def load_manifest_tabs(pack_name: str) -> dict[str, str]:
+    """``{advancement_id: root tab}`` for every advancement in the pack's manifest (see ``_root_tab``).
+    Lets a reused vanilla location follow the tab a datapack's rewrite moves it to."""
+    with _pack_dir(pack_name).joinpath("manifest.json").open(encoding="utf-8") as handle:
+        manifest = json.load(handle)
+    return {advancement_id: _root_tab(manifest, advancement_id) for advancement_id in manifest}
 
 
 def _load_mob_kill_locations(mobs: dict[str, MCMobData]) -> dict[str, MCLocationData]:
