@@ -48,6 +48,7 @@ from .content.registry import (  # noqa: F401
     load_containers,
     load_manifest_advancements,
     load_manifest_challenge,
+    load_manifest_tabs,
     load_manifest_removed,
     load_pack,
     load_structures,
@@ -374,6 +375,13 @@ class MinecraftContent:
         self.BACAP_REWRITE_CHALLENGE: dict[str, bool] = {
             game_id: bacap_challenge[game_id]
             for game_id in self._vanilla_advancement_game_ids if game_id in bacap_challenge
+        }
+        # Same for the tab: BACAP can reparent a rewritten vanilla advancement onto another tab
+        # ("How Did We Get Here?" sits under its "Super Challenges" tab). Maps game_id -> BACAP root tab.
+        bacap_tabs: dict[str, str] = load_manifest_tabs(self.BACAP_PACK) if self.BACAP_PACK else {}
+        self.BACAP_REWRITE_TAB: dict[str, str] = {
+            game_id: bacap_tabs[game_id]
+            for game_id in self._vanilla_advancement_game_ids if game_id in bacap_tabs
         }
 
         # Vanilla advancements BACAP DELETES outright (its rewrite strips the display — see
