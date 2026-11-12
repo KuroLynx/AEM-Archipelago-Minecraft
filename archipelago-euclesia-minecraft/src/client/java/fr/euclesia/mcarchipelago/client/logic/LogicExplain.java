@@ -20,7 +20,8 @@ import java.util.Set;
  * so a rule with thousands of combinations stays a handful. A dimension is expanded into the routes
  * that reach it from the origin, reached or not, so a green tile shows the items of the path it uses;
  * an advancement not yet reached is expanded the same way under its own name, so a route always ends
- * in items to find and a chained parent still shows.
+ * in items to find. {@link #factor} then shows that parent as one line, its name: its own tile lists
+ * what it needs.
  *
  * <p>The glitch twin ({@link #glitchRoutes}) explains a yellow tile the way
  * {@link LogicEvaluation#isGlitchable} decides it: the location's glitch rule, regions through the
@@ -40,9 +41,14 @@ public final class LogicExplain {
      * One requirement of a route, whether the player already has it, and the headings it sits under,
      * outermost first: an advancement not yet reached ("Advancement: Bring Home the Beacon") or the
      * item it is for (a Minecraft item id from the export's labels). Empty when the location asks for
-     * it directly.
+     * it directly. With {@code heading}, the line is an unreached advancement collapsed by
+     * {@link #factor}: its name, and whether everything the route asks of it is met.
      */
-    public record Requirement(String label, boolean have, List<String> groups) {}
+    public record Requirement(String label, boolean have, List<String> groups, boolean heading) {
+        public Requirement(String label, boolean have, List<String> groups) {
+            this(label, have, groups, false);
+        }
+    }
 
     /**
      * Routes shown together, rewritten exactly: {@code common} AND (one of {@code oneOf}, when it is
@@ -54,8 +60,8 @@ public final class LogicExplain {
     /**
      * One line of a tile's checklist, {@code depth} indent levels in. {@code have} is null for a gray
      * connective, whose {@code text} is then a lang key ({@link #ONE_OF}, {@link #OR}); else the line
-     * is a requirement, or with {@code heading} the item id or advancement name heading a group, and
-     * whether it is met.
+     * is a requirement, or with {@code heading} the item id heading a group or an unreached
+     * advancement's name, and whether it is met.
      */
     public record Line(int depth, String text, Boolean have, boolean heading) {
         public Line(int depth, String text, Boolean have) {
@@ -76,7 +82,7 @@ public final class LogicExplain {
      * deeper. Between options a gray "or" sits at the option depth, only when some option spans more
      * than one line. With nothing shared at the top, the alternatives sit at depth 1 with no
      * "All of:", each separated by an "or" at depth 0. A heading every requirement of a node sits
-     * under (an advancement not yet reached) is listed once, the node one level under it.
+     * under is listed once, the node one level under it.
      */
     public static List<Line> layout(Factored node) {
         List<Line> out = new ArrayList<>();
@@ -96,13 +102,13 @@ public final class LogicExplain {
     private static void layout(List<Line> out, Factored node, int depth) {
         String shared = sharedHeading(node);
         if (shared != null) {
-            out.add(new Line(depth, headingText(shared), met(node), true));
+            out.add(new Line(depth, shared, met(node), true));
             layout(out, strip(node), depth + 1);
             return;
         }
         for (Requirement requirement : node.common()) {
             if (requirement.groups().isEmpty()) {
-                out.add(new Line(depth, requirement.label(), requirement.have()));
+                out.add(new Line(depth, requirement.label(), requirement.have(), requirement.heading()));
             }
         }
         groupLines(out, node.common().stream().filter(r -> !r.groups().isEmpty()).toList(), 0, depth);
@@ -138,15 +144,11 @@ public final class LogicExplain {
         Map<String, List<Requirement>> groups = new LinkedHashMap<>();
         members.forEach(r -> groups.computeIfAbsent(r.groups().get(level), key -> new ArrayList<>()).add(r));
         groups.forEach((heading, under) -> {
-            out.add(new Line(depth, headingText(heading), under.stream().allMatch(Requirement::have), true));
+            out.add(new Line(depth, heading, under.stream().allMatch(Requirement::have), true));
             under.stream().filter(r -> r.groups().size() == level + 1)
-                    .forEach(r -> out.add(new Line(depth + 1, r.label(), r.have())));
+                    .forEach(r -> out.add(new Line(depth + 1, r.label(), r.have(), r.heading())));
             groupLines(out, under.stream().filter(r -> r.groups().size() > level + 1).toList(), level + 1, depth + 1);
         });
-    }
-
-    private static String headingText(String heading) {
-        return heading.startsWith(ADVANCEMENT_PREFIX) ? heading.substring(ADVANCEMENT_PREFIX.length()) : heading;
     }
 
     /** Whether {@code node} is satisfied: all of its common requirements, and one option when it has any. */
@@ -178,7 +180,8 @@ public final class LogicExplain {
     }
 
     /**
-     * Factors the routes recursively, so what several routes share is listed once. Equality is the
+     * Factors the routes recursively, so what several routes share is listed once. First each route's
+     * unreached advancements are collapsed to one line each ({@link #collapse}). Equality is the
      * whole requirement (same label, state and item). A route that asks for all of another one and
      * more is dropped first (absorption: the smaller one already satisfies the rule), so the result
      * expands back to exactly the remaining routes. At each level the requirement found in the most
@@ -188,7 +191,7 @@ public final class LogicExplain {
      */
     public static Factored factor(List<List<Requirement>> routes) {
         List<Set<Requirement>> kept = new ArrayList<>();
-        for (List<Requirement> route : routes) {
+        for (List<Requirement> route : collapse(routes)) {
             Set<Requirement> set = new LinkedHashSet<>(route);
             if (kept.stream().noneMatch(set::containsAll)) {
                 kept.removeIf(other -> other.containsAll(set));
@@ -196,6 +199,52 @@ public final class LogicExplain {
             }
         }
         return factorSets(kept);
+    }
+
+    /**
+     * Each route with every unreached advancement it leans on as one heading line, its name, met when
+     * every requirement this route asks of it is (doable now); its own tile lists them. Only the
+     * outermost advancement heading collapses, so item groups above it stay. Routes that then match
+     * (they differed only inside an advancement) become one: the one with fewer missing.
+     */
+    private static List<List<Requirement>> collapse(List<List<Requirement>> routes) {
+        Map<Set<Requirement>, List<Requirement>> kept = new LinkedHashMap<>();   // keyed without the states
+        for (List<Requirement> route : routes) {
+            List<Requirement> out = new ArrayList<>();
+            Map<List<String>, Integer> parents = new HashMap<>();   // path through the advancement -> line
+            for (Requirement r : route) {
+                int at = 0;
+                while (at < r.groups().size() && !r.groups().get(at).startsWith(ADVANCEMENT_PREFIX)) {
+                    at++;
+                }
+                if (at == r.groups().size()) {
+                    out.add(r);
+                    continue;
+                }
+                List<String> path = r.groups().subList(0, at + 1);
+                Integer line = parents.putIfAbsent(path, out.size());
+                if (line == null || out.get(line).have() && !r.have()) {
+                    Requirement parent = new Requirement(path.get(at).substring(ADVANCEMENT_PREFIX.length()),
+                            r.have(), List.copyOf(path.subList(0, at)), true);
+                    if (line == null) {
+                        out.add(parent);
+                    } else {
+                        out.set(line, parent);
+                    }
+                }
+            }
+            Set<Requirement> key = new HashSet<>();
+            out.forEach(r -> key.add(new Requirement(r.label(), false, r.groups(), r.heading())));
+            List<Requirement> other = kept.get(key);
+            if (other == null || missing(out) < missing(other)) {
+                kept.put(key, out);
+            }
+        }
+        return new ArrayList<>(kept.values());
+    }
+
+    private static long missing(List<Requirement> route) {
+        return route.stream().filter(r -> !r.have()).count();
     }
 
     private static Factored factorSets(List<Set<Requirement>> routes) {
