@@ -6,7 +6,7 @@ from worlds.generic.Rules import set_rule
 from ..data import MCEntityCategory
 from ..content.registry import overlay_packs
 from .acquisition import RuleHelper
-from .ast import And, Const, Or, PriceRef, ReachLocation, and_
+from .ast import And, Const, Has, Or, PriceRef, ReachLocation, and_
 from .constants import *
 from .engine import collect_advancement_rules, collect_entity_rules
 from .fixed_point import price_table, raw_table
@@ -153,7 +153,11 @@ def _implies(x, y, memo: dict, split: bool = True) -> bool:
     hit = memo.get(key)
     if hit is None:
         tx, ty = type(x), type(y)
-        hit = ((ty is And and all(_implies(x, c, memo, split) for c in y.children))
+        # Counts: holding n copies of an item means holding any m <= n (Has(i, 4) implies Has(i, 1),
+        # never the reverse). This is the only leaf rule; everything else is structure.
+        hit = ((tx is Has and ty is Has and x.item == y.item and x.player == y.player
+                and x.count >= y.count)
+               or (ty is And and all(_implies(x, c, memo, split) for c in y.children))
                or (tx is Or and all(_implies(c, y, memo, split) for c in x.children))
                or (ty is Or and any(_implies(x, c, memo, split) for c in y.children))
                or (tx is And and any(_implies(c, y, memo, split) for c in x.children)))
