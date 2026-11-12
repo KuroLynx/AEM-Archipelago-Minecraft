@@ -273,7 +273,7 @@ class MinecraftContent:
         reserved = frozenset(self.LOCATIONS_ADVANCEMENT) | frozenset(
             f"{prefix}{name}" for name in self.MOBS_ALL for prefix in (ENTITY_KILL_PREFIX, BOSS_KILL_PREFIX))
         self.LOCATIONS_BACAP: dict[str, MCLocationData] = load_manifest_advancements(
-            self.BACAP_PACK, BASE_ID_LOC_BACAP, reserved=reserved,
+            self.BACAP_PACK, BASE_ID_LOC_BACAP, reserved=reserved, collision_suffix=" (BACAP)",
             skip_game_ids=self._vanilla_advancement_game_ids,
             skip_tabs=frozenset({"statistics", "technical"}),
             challenge_tabs=frozenset({"challenges"}),
