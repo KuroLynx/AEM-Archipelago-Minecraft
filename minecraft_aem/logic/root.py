@@ -103,6 +103,10 @@ def build_location_rules(world, glitch: bool = False) -> dict:
         record = manifest.get(loc_data.game_id)
         name = location_name.removeprefix(ADVANCEMENT_PREFIX)
         condition = compiler.compile(record, loc_data.game_id) if record is not None else None
+        # Granted by the Nether-start teleport on tick one (no trip): no supplies to plan for. Read
+        # off the compiled rule itself, not a fallback that replaces an uncompilable one.
+        teleport = (loc_data.game_id in compiler.start_teleport_granted
+                    and type(condition) is Const and condition.value)
         if condition is None:
             condition = curated.get(name)
         if condition is not None and record is not None and record.get("parent"):
@@ -111,7 +115,7 @@ def build_location_rules(world, glitch: bool = False) -> dict:
             condition = compiler.parent_rule(record, loc_data.game_id)
         if condition is None:
             condition = Const(True)
-        if supplies is not None and record is not None and is_exploration(record):
+        if supplies is not None and record is not None and is_exploration(record) and not teleport:
             condition = helper.all_of(condition, supplies)
         rules[location_name] = condition
 
