@@ -106,7 +106,15 @@ public abstract class AdvancementsScreenMixin {
         return AEM.MOD_ID.equals(root.id().getNamespace());
     }
 
-    /** The slot-0 create above made sure an aem root got a tab; this gives every tab its real slot. */
+    /**
+     * The slot-0 create above made sure an aem root got a tab; this gives every tab its real slot.
+     * <p>
+     * Known limitation (26.1.2 / 26.2 only, accepted): when every tab slot is full and an aem root arrives
+     * while the screen is open, the last non-AP tab is dropped. If that tab was the selected one, its page
+     * stays shown with no tab button until the screen is reopened. 26.3 is not affected:
+     * onAdvancementsUpdated re-picks selectedTab after the rebuild. Fix if needed: after the reorder,
+     * select the first tab when selectedTab is no longer in tabs.
+     */
     @Unique
     private void archipelago_euclesia$apTabsFirst() {
         Map<AdvancementHolder, AdvancementTab> order = new LinkedHashMap<>();
