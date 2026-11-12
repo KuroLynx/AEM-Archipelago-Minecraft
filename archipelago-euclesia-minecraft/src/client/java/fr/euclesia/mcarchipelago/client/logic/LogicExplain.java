@@ -41,6 +41,32 @@ public final class LogicExplain {
      */
     public record Requirement(String label, boolean have, String group) {}
 
+    /** Routes shown together, rewritten exactly: {@code common} AND (one of {@code oneOf}). */
+    public record Factored(List<Requirement> common, List<List<Requirement>> oneOf) {}
+
+    /**
+     * Pulls out what every route asks for (same label and item), so it is listed once. {@code oneOf}
+     * is each route's remainder, duplicates merged; it is empty when the remainders leave no choice (a
+     * route that is the common part alone, or a single remainder, which joins {@code common}).
+     */
+    public static Factored factor(List<List<Requirement>> routes) {
+        List<Requirement> common = new ArrayList<>(new java.util.LinkedHashSet<>(routes.get(0)));
+        routes.forEach(common::retainAll);
+        Map<Set<Requirement>, List<Requirement>> rest = new LinkedHashMap<>();
+        for (List<Requirement> route : routes) {
+            List<Requirement> remainder = route.stream().distinct().filter(r -> !common.contains(r)).toList();
+            if (remainder.isEmpty()) {
+                return new Factored(common, List.of());   // that route needs only the common part
+            }
+            rest.putIfAbsent(new HashSet<>(remainder), remainder);
+        }
+        if (rest.size() == 1) {
+            common.addAll(rest.values().iterator().next());
+            return new Factored(common, List.of());
+        }
+        return new Factored(common, new ArrayList<>(rest.values()));
+    }
+
     /**
      * A route: requirement -> copies needed, plus the item each requirement is for. The innermost
      * labelled subtree a requirement came from names it (Knowledge: Chest is for the Crying Obsidian
