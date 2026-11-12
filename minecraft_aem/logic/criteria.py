@@ -398,6 +398,11 @@ _DIFFICULTY_EFFECTS = {"spider": _SPIDER_SPAWN_EFFECTS, "cave_spider": _SPIDER_S
 _SLOT_GROUP = {"head": "armor_head", "chest": "armor_chest", "legs": "armor_legs", "feet": "armor_feet",
                "offhand": "offhand"}
 
+# Advancements the mod suppresses during the Nether-start teleport, so they keep enter_dimension's
+# Overworld round trip (see _start_teleport_fires). MUST match the id hardcoded in the mod's
+# PlayerAdvancementsMixin (archipelago-euclesia-minecraft/.../mixin/PlayerAdvancementsMixin.java).
+_TELEPORT_SUPPRESSED = frozenset({"minecraft:story/enter_the_nether"})
+
 # Coordinate thresholds that stop being "walk there" .
 _DIMPEN_REGION = {"overworld": REGION_OVERWORLD, "nether": REGION_NETHER, "end": REGION_END}
 _SKY_LIMIT, _NETHER_ROOF, _NETHER_LAVA_SEA, _FAR = 320, 127, 31, 10000
@@ -429,6 +434,9 @@ class CriteriaCompiler:
         self._biome_tags = tags.get("biome", {})
         self._structure_tags = tags.get("structure", {})
         self.unread: Counter = Counter()   # "<trigger>.<key path>" -> times seen and not read
+        # Advancements with a criterion the Nether-start teleport satisfies (_start_teleport_fires):
+        # build_location_rules adds no exploration supplies to them, as no trip is made.
+        self.start_teleport_granted: set[str] = set()
 
     # -- public ----------------------------------------------------------------------------------
     def compile(self, record: dict, gid: str | None = None) -> Rule | None:
@@ -481,6 +489,10 @@ class CriteriaCompiler:
             _fail("trigger", trigger, "a trigger in TRIGGERS")
 
         player = self._conditions(cond.get("player"), lambda p: self._entity(p, "self", f"{name}.player"))
+        if name == "changed_dimension" and self._start_teleport_fires(cond):
+            if self._compiling:
+                self.start_teleport_granted.add(self._compiling[-1])
+            return all_(FREE, player)
         fields = spec.get("fields", {})
         parts = []
         for key, value in cond.items():
@@ -512,6 +524,24 @@ class CriteriaCompiler:
         if trigger in _NEEDS_A_MOB and not _pins_participant_type(cond):
             rule = all_(rule, _call("can_kill_any_mob"))
         return all_(rule, player)
+
+    def _start_teleport_fires(self, cond) -> bool:
+        """Does the Nether-start teleport satisfy this changed_dimension criterion?
+
+        On a Nether start the mod (StartDimensionService) moves the player from the Overworld into
+        the Nether on the first tick, which fires changed_dimension(from overworld, to the_nether).
+        So a criterion into the start dimension, with no "from" or from=overworld, is granted at
+        spawn; enter_dimension's round trip is right only for the advancements the mod suppresses.
+        Overworld start has no teleport. A "from" of any other dimension is not the teleport."""
+        if self.h.start_region != REGION_NETHER:
+            return False
+        if self._compiling and self._compiling[-1] in _TELEPORT_SUPPRESSED:
+            return False
+        to, origin = cond.get("to"), cond.get("from")
+        if not isinstance(to, str) or _DIMENSION_REGION.get(_path(to)) != REGION_NETHER:
+            return False
+        return origin is None or (isinstance(origin, str)
+                                  and _DIMENSION_REGION.get(_path(origin)) == REGION_OVERWORLD)
 
     def _read(self, reader: str, value, path: str):
         kind, _, arg = reader.partition(":")

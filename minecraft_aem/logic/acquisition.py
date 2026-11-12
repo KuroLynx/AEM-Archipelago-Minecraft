@@ -976,7 +976,10 @@ class RuleHelper:
         Overworld round trip — the unlock item and obsidian for the return portal — and then a walk
         back through it. So a start-dimension entry additionally requires reaching the dimension on
         the other side of the portal; coming back needs no second gate, because the portal used to
-        leave is still standing."""
+        leave is still standing.
+
+        The Nether-start teleport DOES fire the trigger; criteria.py _start_teleport_fires prices
+        that case (everything but the advancements the mod suppresses) before this is reached."""
         node = self.access_region(region_name)
         if region_name != self.start_region:
             return node
