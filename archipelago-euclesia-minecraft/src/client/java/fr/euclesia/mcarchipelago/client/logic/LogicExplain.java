@@ -19,7 +19,8 @@ import java.util.Set;
  * ranked by the copies still missing, then by size, and only the best {@link #KEEP} survive each node,
  * so a rule with thousands of combinations stays a handful. A dimension is expanded into the routes
  * that reach it from the origin, reached or not, so a green tile shows the items of the path it uses;
- * an advancement not yet reached is expanded the same way, so a route always ends in items to find.
+ * an advancement not yet reached is expanded the same way under its own name, so a route always ends
+ * in items to find and a chained parent still shows.
  *
  * <p>The glitch twin ({@link #glitchRoutes}) explains a yellow tile the way
  * {@link LogicEvaluation#isGlitchable} decides it: the location's glitch rule, regions through the
@@ -36,11 +37,12 @@ public final class LogicExplain {
     private static final List<Map<String, Integer>> NEVER = List.of();
 
     /**
-     * One requirement of a route, whether the player already has it, and the item it is for
-     * ({@code group}, a Minecraft item id from the export's labels, or {@code null} when the location
-     * asks for it directly).
+     * One requirement of a route, whether the player already has it, and the headings it sits under,
+     * outermost first: an advancement not yet reached ("Advancement: Bring Home the Beacon") or the
+     * item it is for (a Minecraft item id from the export's labels). Empty when the location asks for
+     * it directly.
      */
-    public record Requirement(String label, boolean have, String group) {}
+    public record Requirement(String label, boolean have, List<String> groups) {}
 
     /**
      * Routes shown together, rewritten exactly: {@code common} AND (one of {@code oneOf}, when it is
@@ -52,7 +54,8 @@ public final class LogicExplain {
     /**
      * One line of a tile's checklist, {@code depth} indent levels in. {@code have} is null for a gray
      * connective, whose {@code text} is then a lang key ({@link #ONE_OF}, {@link #OR}); else the line
-     * is a requirement, or with {@code heading} the item id heading a group, and whether it is met.
+     * is a requirement, or with {@code heading} the item id or advancement name heading a group, and
+     * whether it is met.
      */
     public record Line(int depth, String text, Boolean have, boolean heading) {
         public Line(int depth, String text, Boolean have) {
@@ -72,11 +75,12 @@ public final class LogicExplain {
      * item group or "One of:") is headed by "All of:" at the option depth, its entries one level
      * deeper. Between options a gray "or" sits at the option depth, only when some option spans more
      * than one line. With nothing shared at the top, the alternatives sit at depth 1 with no
-     * "All of:", each separated by an "or" at depth 0.
+     * "All of:", each separated by an "or" at depth 0. A heading every requirement of a node sits
+     * under (an advancement not yet reached) is listed once, the node one level under it.
      */
     public static List<Line> layout(Factored node) {
         List<Line> out = new ArrayList<>();
-        if (node.common().isEmpty()) {
+        if (node.common().isEmpty() && sharedHeading(node) == null) {
             for (int i = 0; i < node.oneOf().size(); i++) {
                 if (i > 0) {
                     out.add(new Line(0, OR, null));
@@ -90,31 +94,33 @@ public final class LogicExplain {
     }
 
     private static void layout(List<Line> out, Factored node, int depth) {
-        Map<String, List<Requirement>> groups = new LinkedHashMap<>();
+        String shared = sharedHeading(node);
+        if (shared != null) {
+            List<Requirement> all = collect(node, new ArrayList<>());
+            out.add(new Line(depth, headingText(shared), all.stream().allMatch(Requirement::have), true));
+            layout(out, strip(node), depth + 1);
+            return;
+        }
         for (Requirement requirement : node.common()) {
-            if (requirement.group() == null) {
+            if (requirement.groups().isEmpty()) {
                 out.add(new Line(depth, requirement.label(), requirement.have()));
-            } else {
-                groups.computeIfAbsent(requirement.group(), key -> new ArrayList<>()).add(requirement);
             }
         }
-        groups.forEach((item, members) -> {
-            out.add(new Line(depth, item, members.stream().allMatch(Requirement::have), true));
-            members.forEach(member -> out.add(new Line(depth + 1, member.label(), member.have())));
-        });
+        groupLines(out, node.common().stream().filter(r -> !r.groups().isEmpty()).toList(), 0, depth);
         if (node.oneOf().isEmpty()) {
             return;
         }
         out.add(new Line(depth, node.common().isEmpty() ? ONE_OF : AND_ONE_OF, null));
         boolean or = node.oneOf().stream().anyMatch(option ->
-                !option.oneOf().isEmpty() || option.common().size() > 1 || option.common().get(0).group() != null);
+                !option.oneOf().isEmpty() || option.common().size() > 1 || !option.common().get(0).groups().isEmpty());
         for (int i = 0; i < node.oneOf().size(); i++) {
             Factored option = node.oneOf().get(i);
             if (i > 0 && or) {
                 out.add(new Line(depth + 1, OR, null));
             }
-            long entries = option.common().stream().filter(r -> r.group() == null).count()
-                    + option.common().stream().map(Requirement::group).filter(java.util.Objects::nonNull).distinct().count()
+            long entries = sharedHeading(option) != null ? 1
+                    : option.common().stream().filter(r -> r.groups().isEmpty()).count()
+                    + option.common().stream().filter(r -> !r.groups().isEmpty()).map(r -> r.groups().get(0)).distinct().count()
                     + (option.oneOf().isEmpty() ? 0 : 1);
             if (entries > 1) {
                 out.add(new Line(depth + 1, ALL_OF, null));
@@ -123,6 +129,47 @@ public final class LogicExplain {
                 layout(out, option, depth + 1);
             }
         }
+    }
+
+    /**
+     * Grouped requirements by their heading {@code level} levels in: the heading at {@code depth}, the
+     * requirements it names directly one level under it, then its inner headings the same way.
+     */
+    private static void groupLines(List<Line> out, List<Requirement> members, int level, int depth) {
+        Map<String, List<Requirement>> groups = new LinkedHashMap<>();
+        members.forEach(r -> groups.computeIfAbsent(r.groups().get(level), key -> new ArrayList<>()).add(r));
+        groups.forEach((heading, under) -> {
+            out.add(new Line(depth, headingText(heading), under.stream().allMatch(Requirement::have), true));
+            under.stream().filter(r -> r.groups().size() == level + 1)
+                    .forEach(r -> out.add(new Line(depth + 1, r.label(), r.have())));
+            groupLines(out, under.stream().filter(r -> r.groups().size() > level + 1).toList(), level + 1, depth + 1);
+        });
+    }
+
+    private static String headingText(String heading) {
+        return heading.startsWith(ADVANCEMENT_PREFIX) ? heading.substring(ADVANCEMENT_PREFIX.length()) : heading;
+    }
+
+    /** Every requirement of {@code node}, its options' included. */
+    private static List<Requirement> collect(Factored node, List<Requirement> out) {
+        out.addAll(node.common());
+        node.oneOf().forEach(option -> collect(option, out));
+        return out;
+    }
+
+    /** The outermost heading every requirement of {@code node} sits under, or null. */
+    private static String sharedHeading(Factored node) {
+        List<Requirement> all = collect(node, new ArrayList<>());
+        String first = all.isEmpty() || all.get(0).groups().isEmpty() ? null : all.get(0).groups().get(0);
+        return first != null && all.stream().allMatch(r -> !r.groups().isEmpty() && r.groups().get(0).equals(first))
+                ? first : null;
+    }
+
+    /** {@code node} with every requirement's outermost heading removed. */
+    private static Factored strip(Factored node) {
+        return new Factored(node.common().stream()
+                .map(r -> new Requirement(r.label(), r.have(), r.groups().subList(1, r.groups().size()))).toList(),
+                node.oneOf().stream().map(LogicExplain::strip).toList());
     }
 
     /**
@@ -186,12 +233,13 @@ public final class LogicExplain {
     }
 
     /**
-     * A route: requirement -> copies needed, plus the item each requirement is for. The innermost
-     * labelled subtree a requirement came from names it (Knowledge: Chest is for the Crying Obsidian
-     * a Bastion chest holds, not for the Respawn Anchor made from it).
+     * A route: requirement -> copies needed, plus the headings each requirement sits under. Of the
+     * items, the innermost labelled subtree a requirement came from names it (Knowledge: Chest is for
+     * the Crying Obsidian a Bastion chest holds, not for the Respawn Anchor made from it); every
+     * advancement not yet reached on the way keeps its heading.
      */
     private static final class Route extends LinkedHashMap<String, Integer> {
-        final Map<String, String> groups = new HashMap<>();
+        final Map<String, List<String>> groups = new HashMap<>();
 
         Route() {}
 
@@ -279,9 +327,9 @@ public final class LogicExplain {
     private List<Requirement> requirements(Map<String, Integer> route) {
         List<Requirement> missing = new ArrayList<>();
         List<Requirement> have = new ArrayList<>();
-        Map<String, String> groups = route instanceof Route r ? r.groups : Map.of();
+        Map<String, List<String>> groups = route instanceof Route r ? r.groups : Map.of();
         route.forEach((name, count) -> {
-            String group = groups.get(name);
+            List<String> group = groups.getOrDefault(name, List.of());
             if (count == 0) {
                 String label = name.startsWith(ADVANCEMENT_PREFIX) ? name.substring(ADVANCEMENT_PREFIX.length()) : name;
                 have.add(new Requirement(label, true, group));   // a route only names reached advancements
@@ -306,9 +354,10 @@ public final class LogicExplain {
             case RuleNode.Const c -> c.value() ? ALWAYS : NEVER;
             case RuleNode.Has h -> List.of(Route.of(h.item(), h.count()));
             case RuleNode.Region r -> regionRoutes(r.region());
-            // A glitch route leans on strict-reached advancements only (see isGlitchable).
+            // A glitch route leans on strict-reached advancements only (see isGlitchable). One not yet
+            // reached shows its own routes under its name (a chained parent stays visible).
             case RuleNode.Loc l -> evaluation.canReachLocation(l.location()) ? List.of(Route.of(l.location(), 0))
-                    : glitch ? NEVER : locationRoutes(l.location());
+                    : glitch ? NEVER : labelled(l.location(), locationRoutes(l.location()));
             // Glitch rules only: a solved price is met, listed by its item id (the tile shows its name).
             case RuleNode.Price p -> evaluation.canReachPrice(p.name())
                     ? List.of(Route.of(priceItem(p.name()), 0)) : NEVER;
@@ -495,15 +544,27 @@ public final class LogicExplain {
 
     // ---- route algebra ----
 
-    /** {@code routes} with every requirement not yet named for an item named for {@code item}. */
-    private static List<Map<String, Integer>> labelled(String item, List<Map<String, Integer>> routes) {
-        if (item == null || routes.isEmpty() || routes == ALWAYS) {
+    /**
+     * {@code routes} under the heading {@code group}: an advancement heads every requirement, an item
+     * only those not yet named for an item (see {@link Route}).
+     */
+    private static List<Map<String, Integer>> labelled(String group, List<Map<String, Integer>> routes) {
+        if (group == null || routes.isEmpty() || routes == ALWAYS) {
             return routes;
         }
+        boolean advancement = group.startsWith(ADVANCEMENT_PREFIX);
         List<Map<String, Integer>> out = new ArrayList<>(routes.size());
         for (Map<String, Integer> route : routes) {
             Route copy = new Route(route);
-            copy.keySet().forEach(name -> copy.groups.putIfAbsent(name, item));
+            copy.keySet().forEach(name -> {
+                List<String> path = copy.groups.getOrDefault(name, List.of());
+                if (advancement || path.stream().allMatch(g -> g.startsWith(ADVANCEMENT_PREFIX))) {
+                    List<String> headed = new ArrayList<>(path.size() + 1);
+                    headed.add(group);
+                    headed.addAll(path);
+                    copy.groups.put(name, List.copyOf(headed));
+                }
+            });
             out.add(copy);
         }
         return out;
