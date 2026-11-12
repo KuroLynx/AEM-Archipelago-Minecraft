@@ -61,13 +61,14 @@ public final class LogicExplain {
     }
 
     public static final String ONE_OF = "gui.aem.logic.one_of";
+    public static final String AND_ONE_OF = "gui.aem.logic.and_one_of";
     public static final String OR = "gui.aem.logic.or";
     public static final String ALL_OF = "gui.aem.logic.all_of";
 
     /**
      * Lays out a factored route set as lines. The rule: a node's requirements sit at its depth, an
      * item's requirements one level under the item; its "One of:" sits at that same depth, aligned
-     * with them, and its options one level deeper. An option with more than one entry (requirement,
+     * with them, and its options one level deeper; after those requirements it reads "and one of:". An option with more than one entry (requirement,
      * item group or "One of:") is headed by "All of:" at the option depth, its entries one level
      * deeper. Between options a gray "or" sits at the option depth, only when some option spans more
      * than one line. With nothing shared at the top, the alternatives sit at depth 1 with no
@@ -104,7 +105,7 @@ public final class LogicExplain {
         if (node.oneOf().isEmpty()) {
             return;
         }
-        out.add(new Line(depth, ONE_OF, null));
+        out.add(new Line(depth, node.common().isEmpty() ? ONE_OF : AND_ONE_OF, null));
         boolean or = node.oneOf().stream().anyMatch(option ->
                 !option.oneOf().isEmpty() || option.common().size() > 1 || option.common().get(0).group() != null);
         for (int i = 0; i < node.oneOf().size(); i++) {

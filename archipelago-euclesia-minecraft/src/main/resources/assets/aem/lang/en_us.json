@@ -159,6 +159,7 @@
   "gui.aem.logic.free_none": "No unlocks needed",
   "gui.aem.logic.more": "...and %s more",
   "gui.aem.logic.one_of": "One of:",
+  "gui.aem.logic.and_one_of": "and one of:",
   "gui.aem.logic.all_of": "All of:",
   "gui.aem.logic.or": "or",
   "gui.aem.logic.glitch": "With glitches:",

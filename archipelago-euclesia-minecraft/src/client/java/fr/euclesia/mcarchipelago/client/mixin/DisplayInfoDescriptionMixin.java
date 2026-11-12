@@ -69,7 +69,7 @@ public abstract class DisplayInfoDescriptionMixin {
 
     // Criteria lines shown for a tile that needs no unlock; the rest is counted on one line.
     private static final int ARCHIPELAGO_EUCLESIA$CRITERIA = 12;
-    // One indent level of the logic lines.
+    // The first indent level of the logic lines; each deeper level is a dark gray "| " guide.
     private static final String ARCHIPELAGO_EUCLESIA$INDENT = "  ";
 
     /**
@@ -81,14 +81,14 @@ public abstract class DisplayInfoDescriptionMixin {
      * nothing, "TODO:" in the tile's colour lists the advancement's own criteria instead.
      * <pre>
      *   \u2718 X                       (red missing, green have; a group heading's name stays white)
-     *   One of:
-     *     \u2718 A
-     *     \u2718 B
+     *   and one of:
+     *   | \u2718 A
+     *   | \u2718 B
      * or
      *   \u2718 Y
-     *   One of:
-     *     \u2718 D
-     *     \u2718 C
+     *   and one of:
+     *   | \u2718 D
+     *   | \u2718 C
      * </pre>
      * Client render thread only: in singleplayer the integrated server encodes the same display
      * through this getter, and the lines would arrive twice.
@@ -135,8 +135,8 @@ public abstract class DisplayInfoDescriptionMixin {
     private static void archipelago_euclesia$render(MutableComponent text, List<LogicExplain.Line> lines) {
         for (LogicExplain.Line line : lines) {
             if (line.have() == null) {
-                text.append(Component.literal("\n" + ARCHIPELAGO_EUCLESIA$INDENT.repeat(line.depth()))
-                        .append(Component.translatable(line.text())).withStyle(ChatFormatting.GRAY));
+                text.append(archipelago_euclesia$indent(line.depth()))
+                        .append(Component.translatable(line.text()).withStyle(ChatFormatting.GRAY));
             } else {
                 archipelago_euclesia$line(text, line.depth(), line.text(), line.have(), line.heading());
             }
@@ -178,8 +178,8 @@ public abstract class DisplayInfoDescriptionMixin {
             archipelago_euclesia$line(text, 1, have ? done.get(i - missing.size()) : missing.get(i), have, false);
         }
         if (total > ARCHIPELAGO_EUCLESIA$CRITERIA) {
-            text.append(Component.literal("\n" + ARCHIPELAGO_EUCLESIA$INDENT).append(Component.translatable("gui.aem.logic.more",
-                    total - ARCHIPELAGO_EUCLESIA$CRITERIA)).withStyle(ChatFormatting.GRAY));
+            text.append(archipelago_euclesia$indent(1)).append(Component.translatable("gui.aem.logic.more",
+                    total - ARCHIPELAGO_EUCLESIA$CRITERIA).withStyle(ChatFormatting.GRAY));
         }
     }
 
@@ -203,9 +203,19 @@ public abstract class DisplayInfoDescriptionMixin {
             label = archipelago_euclesia$itemName(label);
         }
         ChatFormatting colour = have ? ChatFormatting.GREEN : ChatFormatting.RED;
-        text.append(Component.literal("\n" + ARCHIPELAGO_EUCLESIA$INDENT.repeat(depth)))
+        text.append(archipelago_euclesia$indent(depth))
                 .append(Component.literal(have ? "\u2714" : "\u2718").withStyle(colour))
                 .append(Component.literal(" " + label).withStyle(heading ? ChatFormatting.WHITE : colour));
+    }
+
+    /**
+     * A new line {@code depth} levels in: a blank first level, then one dark gray "| " guide per
+     * deeper level. Every level past the first is the same string, so lines at one depth line up in
+     * the proportional font.
+     */
+    private static MutableComponent archipelago_euclesia$indent(int depth) {
+        return Component.literal("\n" + (depth > 0 ? ARCHIPELAGO_EUCLESIA$INDENT : "") + "| ".repeat(Math.max(0, depth - 1)))
+                .withStyle(ChatFormatting.DARK_GRAY);
     }
 
     /** An item's name in the player's language, from its id ("minecraft:crying_obsidian"). */
