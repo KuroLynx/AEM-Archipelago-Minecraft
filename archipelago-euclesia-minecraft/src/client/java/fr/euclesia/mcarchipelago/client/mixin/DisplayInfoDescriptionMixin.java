@@ -67,24 +67,25 @@ public abstract class DisplayInfoDescriptionMixin {
                 .withStyle(ChatFormatting.WHITE)); // the joining words; each argument keeps its own colour
     }
 
-    // Alternative routes shown after the best one; long descriptions scroll (DescriptionScroll).
-    private static final int ARCHIPELAGO_EUCLESIA$ALTERNATIVES = 2;
     // Criteria lines shown for a tile that needs no unlock; the rest is counted on one line.
     private static final int ARCHIPELAGO_EUCLESIA$CRITERIA = 12;
 
     /**
-     * Below a location tile's description: why it has its colour, as a checklist of its cheapest
-     * route, then (red/yellow tiles) the alternatives that get around something it misses. What every
-     * route shown asks for is listed once, then what each one adds under "One of:". A yellow tile
-     * first shows its glitch route, under "With glitches:". A route that needs no unlock lists the
-     * advancement's own criteria instead.
+     * Below a location tile's description: why it has its colour, as a checklist. A green tile shows
+     * the route it uses; a red one every route kept for it, factored so what several routes share is
+     * listed once (see {@link LogicExplain#factor}). A yellow tile first shows its glitch route, under
+     * "With glitches:", then its strict routes. A route that needs no unlock lists the advancement's
+     * own criteria instead.
      * <pre>
-     * Requires:
-     *  ✔ Knowledge: Pickaxe Handling    (green: have)
-     * One of:
-     *    ✘ Entity Unlock: Parrot        (red: missing)
-     *  or
-     *    ✘ Knowledge: Blast Furnace
+     *  \u2718 X                       (red: missing, green tick: have)
+     *   One of:
+     *     \u2718 A
+     *     \u2718 B
+     * or
+     *  \u2718 Y
+     *   One of:
+     *     \u2718 D
+     *     \u2718 C
      * </pre>
      * Client render thread only: in singleplayer the integrated server encodes the same display
      * through this getter, and the lines would arrive twice.
@@ -99,10 +100,10 @@ public abstract class DisplayInfoDescriptionMixin {
         if (explanation == null || explanation.routes().isEmpty() && explanation.glitchRoutes().isEmpty()) {
             return;
         }
-        MutableComponent text = cir.getReturnValue().copy().append("\n");
+        MutableComponent text = cir.getReturnValue().copy();
         if (!explanation.glitchRoutes().isEmpty()) {
-            // Yellow: the glitch route is the path in use, then the strict route it gets around.
-            text.append(Component.translatable("gui.aem.logic.glitch").withStyle(ChatFormatting.YELLOW));
+            // Yellow: the glitch route is the path in use, then the strict routes it gets around.
+            text.append("\n").append(Component.translatable("gui.aem.logic.glitch").withStyle(ChatFormatting.YELLOW));
             List<LogicExplain.Requirement> glitch = explanation.glitchRoutes().get(0);
             if (glitch.isEmpty()) {
                 archipelago_euclesia$criteria(text.append(" "), id);
@@ -112,68 +113,65 @@ public abstract class DisplayInfoDescriptionMixin {
                 cir.setReturnValue(text);
                 return;
             }
-            text.append("\n");
         }
-        List<LogicExplain.Requirement> best = explanation.routes().get(0);
-        if (best.isEmpty()) {
-            archipelago_euclesia$criteria(text, id);
+        List<List<LogicExplain.Requirement>> routes = explanation.routes();
+        if (routes.get(0).isEmpty()) {
+            archipelago_euclesia$criteria(text.append("\n"), id);
             cir.setReturnValue(text);
             return;
         }
-        List<List<LogicExplain.Requirement>> shown = new java.util.ArrayList<>(List.of(best));
-        if (!explanation.inLogic()) {
-            // Alternatives only when they get around something the best route is missing (one that
-            // needs all of it and more adds nothing), one per set of missing requirements.
-            java.util.Set<String> bestMissing = archipelago_euclesia$missing(best);
-            java.util.Set<java.util.Set<String>> seen = new java.util.HashSet<>(List.of(bestMissing));
-            explanation.routes().stream().skip(1)
-                    .filter(route -> !archipelago_euclesia$missing(route).containsAll(bestMissing))
-                    .filter(route -> seen.add(archipelago_euclesia$missing(route)))
-                    .limit(ARCHIPELAGO_EUCLESIA$ALTERNATIVES)
-                    .forEach(shown::add);
-        }
-        // The routes shown, as what all of them need, then one of what each adds.
-        LogicExplain.Factored factored = LogicExplain.factor(shown);
+        LogicExplain.Factored factored = LogicExplain.factor(explanation.inLogic() ? routes.subList(0, 1) : routes);
         if (!factored.common().isEmpty()) {
-            text.append(Component.translatable("gui.aem.logic.requires").withStyle(ChatFormatting.GRAY));
-            archipelago_euclesia$lines(text, factored.common(), " ");
-            if (!factored.oneOf().isEmpty()) {
-                text.append("\n");
-            }
+            text.append("\n").append(Component.translatable("gui.aem.logic.requires").withStyle(ChatFormatting.GRAY));
         }
-        if (!factored.oneOf().isEmpty()) {
-            text.append(Component.translatable("gui.aem.logic.one_of").withStyle(ChatFormatting.GRAY));
-            for (int i = 0; i < factored.oneOf().size(); i++) {
-                if (i > 0) {
-                    text.append(Component.literal("\n ").append(Component.translatable("gui.aem.logic.or"))
-                            .withStyle(ChatFormatting.GRAY));
-                }
-                archipelago_euclesia$lines(text, factored.oneOf().get(i), "   ");
-            }
-        }
+        archipelago_euclesia$node(text, factored, " ");
         cir.setReturnValue(text);
     }
 
-    private static java.util.Set<String> archipelago_euclesia$missing(List<LogicExplain.Requirement> route) {
-        java.util.Set<String> missing = new java.util.HashSet<>();
-        route.stream().filter(r -> !r.have()).forEach(r -> missing.add(r.label()));
-        return missing;
+    /**
+     * A factored route set: its shared requirements, then its alternatives. After shared requirements
+     * the alternatives sit under "One of:", one level deeper; at the top, with nothing shared, they
+     * stand at this level. A gray "or" separates them, except under "One of:" when each is one line.
+     */
+    private static void archipelago_euclesia$node(MutableComponent text, LogicExplain.Factored node, String indent) {
+        archipelago_euclesia$lines(text, node.common(), indent);
+        if (node.oneOf().isEmpty()) {
+            return;
+        }
+        boolean header = !node.common().isEmpty();
+        String inner = header ? indent + "   " : indent;
+        if (header) {
+            text.append(Component.literal("\n" + indent + " ").append(Component.translatable("gui.aem.logic.one_of"))
+                    .withStyle(ChatFormatting.GRAY));
+        }
+        boolean or = !header || node.oneOf().stream().anyMatch(option -> !option.oneOf().isEmpty()
+                || option.common().size() > 1 || option.common().get(0).group() != null);
+        String orIndent = header ? indent + "  " : indent.substring(1);
+        for (int i = 0; i < node.oneOf().size(); i++) {
+            if (i > 0 && or) {
+                text.append(Component.literal("\n" + orIndent).append(Component.translatable("gui.aem.logic.or"))
+                        .withStyle(ChatFormatting.GRAY));
+            }
+            archipelago_euclesia$node(text, node.oneOf().get(i), inner);
+        }
     }
 
     /**
-     * "No unlocks needed", then the advancement's own criteria as a checklist: one line per
+     * "No unlocks needed", then the advancement's own criteria (just "No unlocks needed" when the
+     * client does not know the advancement) as a checklist: one line per
      * requirement, its alternatives joined with " / " and ticked when any is done. Missing ones first;
      * past {@link #ARCHIPELAGO_EUCLESIA$CRITERIA} lines, the rest is counted.
      */
     private static void archipelago_euclesia$criteria(MutableComponent text, Identifier id) {
-        text.append(Component.translatable("gui.aem.logic.free").withStyle(ChatFormatting.GREEN));
         net.minecraft.client.multiplayer.ClientPacketListener connection =
                 net.minecraft.client.Minecraft.getInstance().getConnection();
         net.minecraft.advancements.AdvancementHolder holder =
                 connection == null ? null : connection.getAdvancements().get(id);
         if (holder == null) {
-            return;
+            text.append(Component.translatable("gui.aem.logic.free_none").withStyle(ChatFormatting.GREEN));
+            return;   // no criteria to list
         }
+        text.append(Component.translatable("gui.aem.logic.free").withStyle(ChatFormatting.GREEN));
         net.minecraft.advancements.AdvancementProgress progress =
                 ((ClientAdvancementsAccessor) connection.getAdvancements())
                         .archipelago_euclesia$getProgress().get(holder);   // none sent for one never started

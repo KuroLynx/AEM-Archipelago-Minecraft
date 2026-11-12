@@ -5,6 +5,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -41,30 +42,71 @@ public final class LogicExplain {
      */
     public record Requirement(String label, boolean have, String group) {}
 
-    /** Routes shown together, rewritten exactly: {@code common} AND (one of {@code oneOf}). */
-    public record Factored(List<Requirement> common, List<List<Requirement>> oneOf) {}
+    /**
+     * Routes shown together, rewritten exactly: {@code common} AND (one of {@code oneOf}, when it is
+     * not empty). A single route is {@code common} alone; an OR of alternatives has an empty
+     * {@code common}.
+     */
+    public record Factored(List<Requirement> common, List<Factored> oneOf) {}
 
     /**
-     * Pulls out what every route asks for (same label and item), so it is listed once. {@code oneOf}
-     * is each route's remainder, duplicates merged; it is empty when the remainders leave no choice (a
-     * route that is the common part alone, or a single remainder, which joins {@code common}).
+     * Factors the routes recursively, so what several routes share is listed once. Equality is the
+     * whole requirement (same label, state and item). A route that asks for all of another one and
+     * more is dropped first (absorption: the smaller one already satisfies the rule), so the result
+     * expands back to exactly the remaining routes. At each level the requirement found in the most
+     * routes (ties: first seen, best route first) is pulled out: when every route has it, everything
+     * they all share is listed once over what is left; otherwise the routes with it and the routes
+     * without it become alternatives.
      */
     public static Factored factor(List<List<Requirement>> routes) {
-        List<Requirement> common = new ArrayList<>(new java.util.LinkedHashSet<>(routes.get(0)));
-        routes.forEach(common::retainAll);
-        Map<Set<Requirement>, List<Requirement>> rest = new LinkedHashMap<>();
+        List<Set<Requirement>> kept = new ArrayList<>();
         for (List<Requirement> route : routes) {
-            List<Requirement> remainder = route.stream().distinct().filter(r -> !common.contains(r)).toList();
-            if (remainder.isEmpty()) {
-                return new Factored(common, List.of());   // that route needs only the common part
+            Set<Requirement> set = new LinkedHashSet<>(route);
+            if (kept.stream().noneMatch(set::containsAll)) {
+                kept.removeIf(other -> other.containsAll(set));
+                kept.add(set);
             }
-            rest.putIfAbsent(new HashSet<>(remainder), remainder);
         }
-        if (rest.size() == 1) {
-            common.addAll(rest.values().iterator().next());
-            return new Factored(common, List.of());
+        return factorSets(kept);
+    }
+
+    private static Factored factorSets(List<Set<Requirement>> routes) {
+        if (routes.size() <= 1) {
+            return new Factored(routes.isEmpty() ? List.of() : List.copyOf(routes.get(0)), List.of());
         }
-        return new Factored(common, new ArrayList<>(rest.values()));
+        Map<Requirement, Integer> counts = new LinkedHashMap<>();
+        routes.forEach(route -> route.forEach(r -> counts.merge(r, 1, Integer::sum)));
+        Requirement top = null;
+        for (Map.Entry<Requirement, Integer> entry : counts.entrySet()) {
+            if (top == null || entry.getValue() > counts.get(top)) {
+                top = entry.getKey();
+            }
+        }
+        if (counts.get(top) == routes.size()) {
+            // No route is the shared part alone (absorption), so every remainder is non-empty.
+            List<Requirement> common = new ArrayList<>(counts.keySet());
+            common.removeIf(r -> counts.get(r) < routes.size());
+            List<Set<Requirement>> rest = new ArrayList<>();
+            for (Set<Requirement> route : routes) {
+                Set<Requirement> remainder = new LinkedHashSet<>(route);
+                common.forEach(remainder::remove);
+                rest.add(remainder);
+            }
+            Factored sub = factorSets(rest);
+            common.addAll(sub.common());
+            return new Factored(common, sub.oneOf());
+        }
+        Requirement split = top;
+        List<Factored> options = new ArrayList<>();
+        for (Factored part : List.of(factorSets(routes.stream().filter(r -> r.contains(split)).toList()),
+                factorSets(routes.stream().filter(r -> !r.contains(split)).toList()))) {
+            if (part.common().isEmpty()) {
+                options.addAll(part.oneOf());   // an OR inside an OR: its alternatives join this one
+            } else {
+                options.add(part);
+            }
+        }
+        return new Factored(List.of(), options);
     }
 
     /**
