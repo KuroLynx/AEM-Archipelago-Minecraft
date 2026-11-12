@@ -155,7 +155,7 @@
   "gui.aem.tracker_section.goal_bosses": "Bosses to Defeat",
   "gui.aem.tracker_search.hint": "Search...",
   "gui.aem.logic.requires": "Requires:",
-  "gui.aem.logic.free": "No unlocks needed. Criteria:",
+  "gui.aem.logic.todo": "TODO:",
   "gui.aem.logic.free_none": "No unlocks needed",
   "gui.aem.logic.more": "...and %s more",
   "gui.aem.logic.one_of": "One of:",

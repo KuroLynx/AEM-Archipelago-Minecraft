@@ -52,9 +52,13 @@ public final class LogicExplain {
     /**
      * One line of a tile's checklist, {@code depth} indent levels in. {@code have} is null for a gray
      * connective, whose {@code text} is then a lang key ({@link #ONE_OF}, {@link #OR}); else the line
-     * is a requirement (or the item id heading a group) and whether it is met.
+     * is a requirement, or with {@code heading} the item id heading a group, and whether it is met.
      */
-    public record Line(int depth, String text, Boolean have) {}
+    public record Line(int depth, String text, Boolean have, boolean heading) {
+        public Line(int depth, String text, Boolean have) {
+            this(depth, text, have, false);
+        }
+    }
 
     public static final String ONE_OF = "gui.aem.logic.one_of";
     public static final String OR = "gui.aem.logic.or";
@@ -94,7 +98,7 @@ public final class LogicExplain {
             }
         }
         groups.forEach((item, members) -> {
-            out.add(new Line(depth, item, members.stream().allMatch(Requirement::have)));
+            out.add(new Line(depth, item, members.stream().allMatch(Requirement::have), true));
             members.forEach(member -> out.add(new Line(depth + 1, member.label(), member.have())));
         });
         if (node.oneOf().isEmpty()) {

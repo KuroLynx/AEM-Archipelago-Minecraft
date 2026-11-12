@@ -77,9 +77,10 @@ public abstract class DisplayInfoDescriptionMixin {
      * the route it uses; a red one every route kept for it, factored so what several routes share is
      * listed once (see {@link LogicExplain#factor}, laid out by {@link LogicExplain#layout}). A yellow
      * tile first shows its glitch route, when it needs anything, under "With glitches:", then its
-     * strict routes. A tile that needs nothing at all lists the advancement's own criteria instead.
+     * strict routes. When the route in use (strict on a green tile, glitch on a yellow one) needs
+     * nothing, "TODO:" in the tile's colour lists the advancement's own criteria instead.
      * <pre>
-     *   \u2718 X                       (only the mark is coloured: red missing, green have)
+     *   \u2718 X                       (red missing, green have; a group heading's name stays white)
      *   One of:
      *     \u2718 A
      *     \u2718 B
@@ -103,18 +104,22 @@ public abstract class DisplayInfoDescriptionMixin {
             return;
         }
         MutableComponent text = cir.getReturnValue().copy();
-        List<LogicExplain.Requirement> glitch = explanation.glitchRoutes().isEmpty()
-                ? List.of() : explanation.glitchRoutes().get(0);
+        boolean yellow = !explanation.glitchRoutes().isEmpty();
+        List<LogicExplain.Requirement> glitch = yellow ? explanation.glitchRoutes().get(0) : List.of();
+        List<List<LogicExplain.Requirement>> routes = explanation.routes();
+        boolean strictEmpty = routes.isEmpty() || routes.get(0).isEmpty();
+        if (yellow ? glitch.isEmpty() : explanation.inLogic() && strictEmpty) {
+            // The route in use needs nothing: what is left is the advancement itself.
+            archipelago_euclesia$criteria(text.append("\n"), id, yellow ? ChatFormatting.YELLOW : ChatFormatting.GREEN);
+            cir.setReturnValue(text);
+            return;
+        }
         if (!glitch.isEmpty()) {
             // Yellow: the glitch route is the path in use, then the strict routes it gets around.
             text.append("\n").append(Component.translatable("gui.aem.logic.glitch").withStyle(ChatFormatting.YELLOW));
             archipelago_euclesia$render(text, LogicExplain.layout(new LogicExplain.Factored(glitch, List.of())));
         }
-        List<List<LogicExplain.Requirement>> routes = explanation.routes();
-        if (routes.isEmpty() || routes.get(0).isEmpty()) {
-            if (glitch.isEmpty()) {
-                archipelago_euclesia$criteria(text.append("\n"), id);   // nothing needed at all
-            }
+        if (strictEmpty) {
             cir.setReturnValue(text);
             return;
         }
@@ -133,27 +138,27 @@ public abstract class DisplayInfoDescriptionMixin {
                 text.append(Component.literal("\n" + ARCHIPELAGO_EUCLESIA$INDENT.repeat(line.depth()))
                         .append(Component.translatable(line.text())).withStyle(ChatFormatting.GRAY));
             } else {
-                archipelago_euclesia$line(text, line.depth(), line.text(), line.have());
+                archipelago_euclesia$line(text, line.depth(), line.text(), line.have(), line.heading());
             }
         }
     }
 
     /**
-     * "No unlocks needed", then the advancement's own criteria (just "No unlocks needed" when the
-     * client does not know the advancement) as a checklist: one line per
+     * "TODO:" in the tile's colour, then the advancement's own criteria one level under it (just
+     * "No unlocks needed" when the client does not know the advancement) as a checklist: one line per
      * requirement, its alternatives joined with " / " and ticked when any is done. Missing ones first;
      * past {@link #ARCHIPELAGO_EUCLESIA$CRITERIA} lines, the rest is counted.
      */
-    private static void archipelago_euclesia$criteria(MutableComponent text, Identifier id) {
+    private static void archipelago_euclesia$criteria(MutableComponent text, Identifier id, ChatFormatting colour) {
         net.minecraft.client.multiplayer.ClientPacketListener connection =
                 net.minecraft.client.Minecraft.getInstance().getConnection();
         net.minecraft.advancements.AdvancementHolder holder =
                 connection == null ? null : connection.getAdvancements().get(id);
         if (holder == null) {
-            text.append(Component.translatable("gui.aem.logic.free_none").withStyle(ChatFormatting.GREEN));
+            text.append(Component.translatable("gui.aem.logic.free_none").withStyle(colour));
             return;   // no criteria to list
         }
-        text.append(Component.translatable("gui.aem.logic.free").withStyle(ChatFormatting.GREEN));
+        text.append(Component.translatable("gui.aem.logic.todo").withStyle(colour));
         net.minecraft.advancements.AdvancementProgress progress =
                 ((ClientAdvancementsAccessor) connection.getAdvancements())
                         .archipelago_euclesia$getProgress().get(holder);   // none sent for one never started
@@ -170,7 +175,7 @@ public abstract class DisplayInfoDescriptionMixin {
         int total = missing.size() + done.size();
         for (int i = 0; i < Math.min(total, ARCHIPELAGO_EUCLESIA$CRITERIA); i++) {
             boolean have = i >= missing.size();
-            archipelago_euclesia$line(text, 1, have ? done.get(i - missing.size()) : missing.get(i), have);
+            archipelago_euclesia$line(text, 1, have ? done.get(i - missing.size()) : missing.get(i), have, false);
         }
         if (total > ARCHIPELAGO_EUCLESIA$CRITERIA) {
             text.append(Component.literal("\n" + ARCHIPELAGO_EUCLESIA$INDENT).append(Component.translatable("gui.aem.logic.more",
@@ -188,17 +193,19 @@ public abstract class DisplayInfoDescriptionMixin {
     }
 
     /**
-     * One line, {@code depth} indent levels in: a green tick when you have it, a red cross when not,
-     * then the name in white. A label that is an item id (an item group's heading, a glitch price met,
-     * "minecraft:iron_ingot") shows the item's name.
+     * One line, {@code depth} indent levels in: a green tick and name when you have it, a red cross
+     * and name when not. An item group's {@code heading} keeps its name white. A label that is an item
+     * id (an item group's heading, a glitch price met, "minecraft:iron_ingot") shows the item's name.
      */
-    private static void archipelago_euclesia$line(MutableComponent text, int depth, String label, boolean have) {
+    private static void archipelago_euclesia$line(MutableComponent text, int depth, String label, boolean have,
+                                                  boolean heading) {
         if (label.contains(":") && Identifier.tryParse(label) != null) {
             label = archipelago_euclesia$itemName(label);
         }
+        ChatFormatting colour = have ? ChatFormatting.GREEN : ChatFormatting.RED;
         text.append(Component.literal("\n" + ARCHIPELAGO_EUCLESIA$INDENT.repeat(depth)))
-                .append(Component.literal(have ? "\u2714" : "\u2718").withStyle(have ? ChatFormatting.GREEN : ChatFormatting.RED))
-                .append(Component.literal(" " + label).withStyle(ChatFormatting.WHITE));
+                .append(Component.literal(have ? "\u2714" : "\u2718").withStyle(colour))
+                .append(Component.literal(" " + label).withStyle(heading ? ChatFormatting.WHITE : colour));
     }
 
     /** An item's name in the player's language, from its id ("minecraft:crying_obsidian"). */
