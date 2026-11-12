@@ -96,8 +96,7 @@ public final class LogicExplain {
     private static void layout(List<Line> out, Factored node, int depth) {
         String shared = sharedHeading(node);
         if (shared != null) {
-            List<Requirement> all = collect(node, new ArrayList<>());
-            out.add(new Line(depth, headingText(shared), all.stream().allMatch(Requirement::have), true));
+            out.add(new Line(depth, headingText(shared), met(node), true));
             layout(out, strip(node), depth + 1);
             return;
         }
@@ -148,6 +147,12 @@ public final class LogicExplain {
 
     private static String headingText(String heading) {
         return heading.startsWith(ADVANCEMENT_PREFIX) ? heading.substring(ADVANCEMENT_PREFIX.length()) : heading;
+    }
+
+    /** Whether {@code node} is satisfied: all of its common requirements, and one option when it has any. */
+    private static boolean met(Factored node) {
+        return node.common().stream().allMatch(Requirement::have)
+                && (node.oneOf().isEmpty() || node.oneOf().stream().anyMatch(LogicExplain::met));
     }
 
     /** Every requirement of {@code node}, its options' included. */
