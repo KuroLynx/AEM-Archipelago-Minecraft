@@ -50,6 +50,77 @@ public final class LogicExplain {
     public record Factored(List<Requirement> common, List<Factored> oneOf) {}
 
     /**
+     * One line of a tile's checklist, {@code depth} indent levels in. {@code have} is null for a gray
+     * connective, whose {@code text} is then a lang key ({@link #ONE_OF}, {@link #OR}); else the line
+     * is a requirement (or the item id heading a group) and whether it is met.
+     */
+    public record Line(int depth, String text, Boolean have) {}
+
+    public static final String ONE_OF = "gui.aem.logic.one_of";
+    public static final String OR = "gui.aem.logic.or";
+    public static final String ALL_OF = "gui.aem.logic.all_of";
+
+    /**
+     * Lays out a factored route set as lines. The rule: a node's requirements sit at its depth, an
+     * item's requirements one level under the item; its "One of:" sits at that same depth, aligned
+     * with them, and its options one level deeper. An option with more than one entry (requirement,
+     * item group or "One of:") is headed by "All of:" at the option depth, its entries one level
+     * deeper. Between options a gray "or" sits at the option depth, only when some option spans more
+     * than one line. With nothing shared at the top, the alternatives sit at depth 1 with no
+     * "All of:", each separated by an "or" at depth 0.
+     */
+    public static List<Line> layout(Factored node) {
+        List<Line> out = new ArrayList<>();
+        if (node.common().isEmpty()) {
+            for (int i = 0; i < node.oneOf().size(); i++) {
+                if (i > 0) {
+                    out.add(new Line(0, OR, null));
+                }
+                layout(out, node.oneOf().get(i), 1);
+            }
+        } else {
+            layout(out, node, 1);
+        }
+        return out;
+    }
+
+    private static void layout(List<Line> out, Factored node, int depth) {
+        Map<String, List<Requirement>> groups = new LinkedHashMap<>();
+        for (Requirement requirement : node.common()) {
+            if (requirement.group() == null) {
+                out.add(new Line(depth, requirement.label(), requirement.have()));
+            } else {
+                groups.computeIfAbsent(requirement.group(), key -> new ArrayList<>()).add(requirement);
+            }
+        }
+        groups.forEach((item, members) -> {
+            out.add(new Line(depth, item, members.stream().allMatch(Requirement::have)));
+            members.forEach(member -> out.add(new Line(depth + 1, member.label(), member.have())));
+        });
+        if (node.oneOf().isEmpty()) {
+            return;
+        }
+        out.add(new Line(depth, ONE_OF, null));
+        boolean or = node.oneOf().stream().anyMatch(option ->
+                !option.oneOf().isEmpty() || option.common().size() > 1 || option.common().get(0).group() != null);
+        for (int i = 0; i < node.oneOf().size(); i++) {
+            Factored option = node.oneOf().get(i);
+            if (i > 0 && or) {
+                out.add(new Line(depth + 1, OR, null));
+            }
+            long entries = option.common().stream().filter(r -> r.group() == null).count()
+                    + option.common().stream().map(Requirement::group).filter(java.util.Objects::nonNull).distinct().count()
+                    + (option.oneOf().isEmpty() ? 0 : 1);
+            if (entries > 1) {
+                out.add(new Line(depth + 1, ALL_OF, null));
+                layout(out, option, depth + 2);
+            } else {
+                layout(out, option, depth + 1);
+            }
+        }
+    }
+
+    /**
      * Factors the routes recursively, so what several routes share is listed once. Equality is the
      * whole requirement (same label, state and item). A route that asks for all of another one and
      * more is dropped first (absorption: the smaller one already satisfies the rule), so the result

@@ -69,20 +69,22 @@ public abstract class DisplayInfoDescriptionMixin {
 
     // Criteria lines shown for a tile that needs no unlock; the rest is counted on one line.
     private static final int ARCHIPELAGO_EUCLESIA$CRITERIA = 12;
+    // One indent level of the logic lines.
+    private static final String ARCHIPELAGO_EUCLESIA$INDENT = "  ";
 
     /**
      * Below a location tile's description: why it has its colour, as a checklist. A green tile shows
      * the route it uses; a red one every route kept for it, factored so what several routes share is
-     * listed once (see {@link LogicExplain#factor}). A yellow tile first shows its glitch route, under
-     * "With glitches:", then its strict routes. A route that needs no unlock lists the advancement's
-     * own criteria instead.
+     * listed once (see {@link LogicExplain#factor}, laid out by {@link LogicExplain#layout}). A yellow
+     * tile first shows its glitch route, when it needs anything, under "With glitches:", then its
+     * strict routes. A tile that needs nothing at all lists the advancement's own criteria instead.
      * <pre>
-     *  \u2718 X                       (red: missing, green tick: have)
+     *   \u2718 X                       (only the mark is coloured: red missing, green have)
      *   One of:
      *     \u2718 A
      *     \u2718 B
      * or
-     *  \u2718 Y
+     *   \u2718 Y
      *   One of:
      *     \u2718 D
      *     \u2718 C
@@ -101,22 +103,18 @@ public abstract class DisplayInfoDescriptionMixin {
             return;
         }
         MutableComponent text = cir.getReturnValue().copy();
-        if (!explanation.glitchRoutes().isEmpty()) {
+        List<LogicExplain.Requirement> glitch = explanation.glitchRoutes().isEmpty()
+                ? List.of() : explanation.glitchRoutes().get(0);
+        if (!glitch.isEmpty()) {
             // Yellow: the glitch route is the path in use, then the strict routes it gets around.
             text.append("\n").append(Component.translatable("gui.aem.logic.glitch").withStyle(ChatFormatting.YELLOW));
-            List<LogicExplain.Requirement> glitch = explanation.glitchRoutes().get(0);
-            if (glitch.isEmpty()) {
-                archipelago_euclesia$criteria(text.append(" "), id);
-            }
-            archipelago_euclesia$lines(text, glitch, " ");
-            if (explanation.routes().isEmpty()) {
-                cir.setReturnValue(text);
-                return;
-            }
+            archipelago_euclesia$render(text, LogicExplain.layout(new LogicExplain.Factored(glitch, List.of())));
         }
         List<List<LogicExplain.Requirement>> routes = explanation.routes();
-        if (routes.get(0).isEmpty()) {
-            archipelago_euclesia$criteria(text.append("\n"), id);
+        if (routes.isEmpty() || routes.get(0).isEmpty()) {
+            if (glitch.isEmpty()) {
+                archipelago_euclesia$criteria(text.append("\n"), id);   // nothing needed at all
+            }
             cir.setReturnValue(text);
             return;
         }
@@ -124,35 +122,19 @@ public abstract class DisplayInfoDescriptionMixin {
         if (!factored.common().isEmpty()) {
             text.append("\n").append(Component.translatable("gui.aem.logic.requires").withStyle(ChatFormatting.GRAY));
         }
-        archipelago_euclesia$node(text, factored, " ");
+        archipelago_euclesia$render(text, LogicExplain.layout(factored));
         cir.setReturnValue(text);
     }
 
-    /**
-     * A factored route set: its shared requirements, then its alternatives. After shared requirements
-     * the alternatives sit under "One of:", one level deeper; at the top, with nothing shared, they
-     * stand at this level. A gray "or" separates them, except under "One of:" when each is one line.
-     */
-    private static void archipelago_euclesia$node(MutableComponent text, LogicExplain.Factored node, String indent) {
-        archipelago_euclesia$lines(text, node.common(), indent);
-        if (node.oneOf().isEmpty()) {
-            return;
-        }
-        boolean header = !node.common().isEmpty();
-        String inner = header ? indent + "   " : indent;
-        if (header) {
-            text.append(Component.literal("\n" + indent + " ").append(Component.translatable("gui.aem.logic.one_of"))
-                    .withStyle(ChatFormatting.GRAY));
-        }
-        boolean or = !header || node.oneOf().stream().anyMatch(option -> !option.oneOf().isEmpty()
-                || option.common().size() > 1 || option.common().get(0).group() != null);
-        String orIndent = header ? indent + "  " : indent.substring(1);
-        for (int i = 0; i < node.oneOf().size(); i++) {
-            if (i > 0 && or) {
-                text.append(Component.literal("\n" + orIndent).append(Component.translatable("gui.aem.logic.or"))
-                        .withStyle(ChatFormatting.GRAY));
+    /** Appends laid-out lines: connectives in gray, requirements through {@link #archipelago_euclesia$line}. */
+    private static void archipelago_euclesia$render(MutableComponent text, List<LogicExplain.Line> lines) {
+        for (LogicExplain.Line line : lines) {
+            if (line.have() == null) {
+                text.append(Component.literal("\n" + ARCHIPELAGO_EUCLESIA$INDENT.repeat(line.depth()))
+                        .append(Component.translatable(line.text())).withStyle(ChatFormatting.GRAY));
+            } else {
+                archipelago_euclesia$line(text, line.depth(), line.text(), line.have());
             }
-            archipelago_euclesia$node(text, node.oneOf().get(i), inner);
         }
     }
 
@@ -188,10 +170,10 @@ public abstract class DisplayInfoDescriptionMixin {
         int total = missing.size() + done.size();
         for (int i = 0; i < Math.min(total, ARCHIPELAGO_EUCLESIA$CRITERIA); i++) {
             boolean have = i >= missing.size();
-            archipelago_euclesia$line(text, " ", have ? done.get(i - missing.size()) : missing.get(i), have);
+            archipelago_euclesia$line(text, 1, have ? done.get(i - missing.size()) : missing.get(i), have);
         }
         if (total > ARCHIPELAGO_EUCLESIA$CRITERIA) {
-            text.append(Component.literal("\n ").append(Component.translatable("gui.aem.logic.more",
+            text.append(Component.literal("\n" + ARCHIPELAGO_EUCLESIA$INDENT).append(Component.translatable("gui.aem.logic.more",
                     total - ARCHIPELAGO_EUCLESIA$CRITERIA)).withStyle(ChatFormatting.GRAY));
         }
     }
@@ -206,42 +188,17 @@ public abstract class DisplayInfoDescriptionMixin {
     }
 
     /**
-     * The checklist: what the location asks for directly, then one block per item it needs made or
-     * found, its requirements indented under it. {@code indent} starts each top line.
-     * <pre>
-     *  \u2714 Progressive Inventory Slot
-     *  \u2718 Crying Obsidian
-     *     \u2718 Structure Unlock: Bastion Remnant
-     *     \u2714 Knowledge: Chest
-     * </pre>
+     * One line, {@code depth} indent levels in: a green tick when you have it, a red cross when not,
+     * then the name in white. A label that is an item id (an item group's heading, a glitch price met,
+     * "minecraft:iron_ingot") shows the item's name.
      */
-    private static void archipelago_euclesia$lines(MutableComponent text, List<LogicExplain.Requirement> requirements,
-                                                   String indent) {
-        java.util.Map<String, List<LogicExplain.Requirement>> groups = new java.util.LinkedHashMap<>();
-        for (LogicExplain.Requirement requirement : requirements) {
-            if (requirement.group() == null) {
-                archipelago_euclesia$line(text, indent, requirement.label(), requirement.have());
-            } else {
-                groups.computeIfAbsent(requirement.group(), key -> new java.util.ArrayList<>()).add(requirement);
-            }
-        }
-        groups.forEach((item, members) -> {
-            archipelago_euclesia$line(text, indent, archipelago_euclesia$itemName(item),
-                    members.stream().allMatch(LogicExplain.Requirement::have));
-            members.forEach(member -> archipelago_euclesia$line(text, indent + "   ", member.label(), member.have()));
-        });
-    }
-
-    /**
-     * One line: a tick and the name in green when you have it, a cross in red when not. A label that
-     * is an item id (a glitch price met, "minecraft:iron_ingot") shows the item's name.
-     */
-    private static void archipelago_euclesia$line(MutableComponent text, String indent, String label, boolean have) {
+    private static void archipelago_euclesia$line(MutableComponent text, int depth, String label, boolean have) {
         if (label.contains(":") && Identifier.tryParse(label) != null) {
             label = archipelago_euclesia$itemName(label);
         }
-        text.append(Component.literal("\n" + indent + (have ? "\u2714 " : "\u2718 ") + label)
-                .withStyle(have ? ChatFormatting.GREEN : ChatFormatting.RED));
+        text.append(Component.literal("\n" + ARCHIPELAGO_EUCLESIA$INDENT.repeat(depth)))
+                .append(Component.literal(have ? "\u2714" : "\u2718").withStyle(have ? ChatFormatting.GREEN : ChatFormatting.RED))
+                .append(Component.literal(" " + label).withStyle(ChatFormatting.WHITE));
     }
 
     /** An item's name in the player's language, from its id ("minecraft:crying_obsidian"). */
