@@ -6,7 +6,7 @@ from worlds.generic.Rules import set_rule
 from ..data import MCEntityCategory
 from ..content.registry import overlay_packs
 from .acquisition import RuleHelper
-from .ast import Const
+from .ast import And, Const, Or, and_
 from .constants import *
 from .engine import collect_advancement_rules, collect_entity_rules
 from .fixed_point import price_table, raw_table
@@ -96,6 +96,7 @@ def build_location_rules(world, glitch: bool = False) -> dict:
                 if world.options.exploration_logic else None)
 
     rules: dict = {}
+    parent_of: dict = {}   # child location -> its manifest parent's location (_chain_parents)
     for location_name, loc_data in content.ADVANCEMENT_LOCATIONS.items():
         if location_name not in existing:
             continue
@@ -104,6 +105,8 @@ def build_location_rules(world, glitch: bool = False) -> dict:
         condition = compiler.compile(record, loc_data.game_id) if record is not None else None
         if condition is None:
             condition = curated.get(name)
+        if condition is not None and record is not None and record.get("parent"):
+            parent_of[location_name] = compiler._adv_loc_by_gid.get(record["parent"])
         if condition is None and record is not None:
             condition = compiler.parent_rule(record, loc_data.game_id)
         if condition is None:
@@ -120,6 +123,7 @@ def build_location_rules(world, glitch: bool = False) -> dict:
         location_name = f"{prefix}{mob_name}"
         if location_name in existing:
             rules[location_name] = condition
+    _chain_parents(helper, rules, parent_of)   # after the mob kills: placement reads them too
 
     if glitch:
         world._glitch_prices = price_table(helper)
@@ -129,6 +133,73 @@ def build_location_rules(world, glitch: bool = False) -> dict:
         world._strict_prices = price_table(helper)
         world._strict_recipes = raw_table(helper)
     return rules
+
+
+def _conjuncts(rule) -> list:
+    return rule.children if type(rule) is And else [rule]
+
+
+def _implies(x, y, memo: dict, split: bool = True) -> bool:
+    """Whether rule ``x`` provably implies rule ``y``, read off the And/Or structure alone. Sound,
+    not complete: a False only means "not shown", so a caller never acts on an implication that
+    isn't there. Nodes are interned, so equal subtrees are the same object."""
+    if x is y:
+        return True
+    key = (x.key(), y.key(), split)
+    hit = memo.get(key)
+    if hit is None:
+        tx, ty = type(x), type(y)
+        hit = ((ty is And and all(_implies(x, c, memo, split) for c in y.children))
+               or (tx is Or and all(_implies(c, y, memo, split) for c in x.children))
+               or (ty is Or and any(_implies(x, c, memo, split) for c in y.children))
+               or (tx is And and any(_implies(c, y, memo, split) for c in x.children)))
+        if not hit and split and tx is And and ty is Or:
+            # Case split, for (A or B) and N implying A or (B and N): each branch of x's first Or,
+            # with the rest of x, must imply y on its own. One level only: nested splits multiply.
+            first_or = next((c for c in x.children if type(c) is Or), None)
+            if first_or is not None:
+                others = [c for c in x.children if c is not first_or]
+                hit = all(_implies(and_(branch, *others), y, memo, False) for branch in first_or.children)
+        memo[key] = hit
+    return hit
+
+
+def _chain_parents(helper, rules: dict, parent_of: dict) -> None:
+    """Rewrite a child advancement's rule as reached(parent) AND the rest, where that is EXACTLY
+    equivalent, so logic and the in-game route show the real chain ("Not Quite Nine Lives" needs
+    "Who is Cutting Onions?" + the Nether, not crying obsidian spelled out again).
+
+    The manifest parent is only a candidate: Minecraft grants a child without its parent. A pair is
+    rewritten only when the child's rule implies the parent's rule (_implies) and also requires the
+    region the parent is placed in, so AP's can_reach_location (region AND rule) holds whenever the
+    child's does. The child then keeps only the conjuncts the parent and its other conjuncts do not
+    already imply. Every test reads the original rules, so a grandparent composes through the
+    parent's own reached(). Constant parents (tab roots) are skipped, as are children whose rule came
+    from the parent_rule fallback (parent_of omits them) and parents this seed did not create.
+    Delete the call in build_location_rules to revert."""
+    memo: dict = {}
+    pairs = {}
+    for child, parent in parent_of.items():
+        parent_rule = rules.get(parent)
+        if parent_rule is not None and type(parent_rule) is not Const                 and _implies(rules[child], parent_rule, memo):
+            pairs[child] = parent
+    if not pairs:
+        return
+    placement = derive_location_regions(rules, set(pairs.values()))
+    rule_dicts = {name: rule.to_dict() for name, rule in rules.items()}
+    full = frozenset(_PLACEMENT_REGIONS)
+    chained = {}
+    for child, parent in pairs.items():
+        region = placement[parent]
+        if region != MENU_REGION and _rule_true_in(rule_dicts[child], full - {region}, rule_dicts, {}):
+            continue   # the child does not provably need the parent's region
+        rest = list(_conjuncts(rules[child]))
+        for conjunct in sorted(rest, key=lambda c: -c.serialized_size()):   # biggest saving first
+            others = [c for c in rest if c is not conjunct]
+            if _implies(helper.all_of(rules[parent], *others), conjunct, memo):
+                rest = others
+        chained[child] = helper.all_of(helper.reached(parent), *rest)
+    rules.update(chained)
 
 
 # The always-reachable origin region (MCRegion.MENU): a location placed here is gated by its rule
@@ -171,17 +242,18 @@ def _rule_true_in(node: dict, regions: frozenset, rule_dicts: dict, memo: dict) 
     return False
 
 
-def derive_location_regions(rules: dict) -> dict:
+def derive_location_regions(rules: dict, names=None) -> dict:
     """Map each location to the region it should be PLACED in, derived from its rule so placement only
     ever reinforces a dimension the rule already requires — never the spurious uniform-Overworld floor
     that over-gates a Nether/End-native check (and breaks a Nether start). A region is *required* when
     removing it makes the rule unsatisfiable (with all items); the deepest required region wins, and a
     location requiring no single dimension (multi-dimension OR like "kill any mob", or item-only) goes
-    to the always-reachable origin so the rule alone gates it."""
+    to the always-reachable origin so the rule alone gates it. ``names`` limits it to those locations."""
     rule_dicts = {name: rule.to_dict() for name, rule in rules.items()}
     full = frozenset(_PLACEMENT_REGIONS)
     placement: dict = {}
-    for name, node in rule_dicts.items():
+    for name in rule_dicts if names is None else names:
+        node = rule_dicts[name]
         if not _rule_true_in(node, full, rule_dicts, {}):
             placement[name] = REGION_OVERWORLD  # unsatisfiable even with everything → leave on the floor
             continue
