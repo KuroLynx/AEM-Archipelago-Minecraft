@@ -117,7 +117,7 @@ public abstract class DisplayInfoDescriptionMixin {
         if (!glitch.isEmpty()) {
             // Yellow: the glitch route is the path in use, then the strict routes it gets around.
             text.append("\n").append(Component.translatable("gui.aem.logic.glitch").withStyle(ChatFormatting.YELLOW));
-            archipelago_euclesia$render(text, LogicExplain.layout(new LogicExplain.Factored(glitch, List.of())));
+            archipelago_euclesia$render(text, LogicExplain.layout(LogicExplain.factor(List.of(glitch))));
         }
         if (strictEmpty) {
             cir.setReturnValue(text);

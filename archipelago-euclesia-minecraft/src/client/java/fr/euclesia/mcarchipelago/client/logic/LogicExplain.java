@@ -175,7 +175,7 @@ public final class LogicExplain {
     /** {@code node} with every requirement's outermost heading removed. */
     private static Factored strip(Factored node) {
         return new Factored(node.common().stream()
-                .map(r -> new Requirement(r.label(), r.have(), r.groups().subList(1, r.groups().size()))).toList(),
+                .map(r -> new Requirement(r.label(), r.have(), r.groups().subList(1, r.groups().size()), r.heading())).toList(),
                 node.oneOf().stream().map(LogicExplain::strip).toList());
     }
 
@@ -184,21 +184,36 @@ public final class LogicExplain {
      * unreached advancements are collapsed to one line each ({@link #collapse}). Equality is the
      * whole requirement (same label, state and item). A route that asks for all of another one and
      * more is dropped first (absorption: the smaller one already satisfies the rule), so the result
-     * expands back to exactly the remaining routes. At each level the requirement found in the most
+     * expands back to exactly the remaining routes. Absorption compares requirements without their
+     * state ({@link #key}): a collapsed parent's state depends on the path the route takes inside it. At each level the requirement found in the most
      * routes (ties: first seen, best route first) is pulled out: when every route has it, everything
      * they all share is listed once over what is left; otherwise the routes with it and the routes
      * without it become alternatives.
      */
     public static Factored factor(List<List<Requirement>> routes) {
         List<Set<Requirement>> kept = new ArrayList<>();
+        List<Set<Requirement>> keys = new ArrayList<>();
         for (List<Requirement> route : collapse(routes)) {
-            Set<Requirement> set = new LinkedHashSet<>(route);
-            if (kept.stream().noneMatch(set::containsAll)) {
-                kept.removeIf(other -> other.containsAll(set));
-                kept.add(set);
+            Set<Requirement> key = key(route);
+            if (keys.stream().noneMatch(key::containsAll)) {
+                for (int i = keys.size() - 1; i >= 0; i--) {
+                    if (keys.get(i).containsAll(key)) {
+                        keys.remove(i);
+                        kept.remove(i);
+                    }
+                }
+                keys.add(key);
+                kept.add(new LinkedHashSet<>(route));
             }
         }
         return factorSets(kept);
+    }
+
+    /** {@code route} without the states: an item's follows from its label, a collapsed parent's from the path. */
+    private static Set<Requirement> key(List<Requirement> route) {
+        Set<Requirement> key = new HashSet<>();
+        route.forEach(r -> key.add(new Requirement(r.label(), false, r.groups(), r.heading())));
+        return key;
     }
 
     /**
@@ -233,8 +248,7 @@ public final class LogicExplain {
                     }
                 }
             }
-            Set<Requirement> key = new HashSet<>();
-            out.forEach(r -> key.add(new Requirement(r.label(), false, r.groups(), r.heading())));
+            Set<Requirement> key = key(out);
             List<Requirement> other = kept.get(key);
             if (other == null || missing(out) < missing(other)) {
                 kept.put(key, out);
