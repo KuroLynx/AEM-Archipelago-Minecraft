@@ -1,25 +1,20 @@
 package fr.euclesia.mcarchipelago.client.hint;
 
 import fr.euclesia.mcarchipelago.AEM;
-import fr.euclesia.mcarchipelago.client.gui.AEMScreenButtons;
+import fr.euclesia.mcarchipelago.client.gui.AdvancementRefresh;
 import fr.euclesia.mcarchipelago.client.logic.LogicColors;
 import fr.euclesia.mcarchipelago.client.net.HintClient;
 import fr.euclesia.mcarchipelago.client.report.LogicReportMode;
-import fr.euclesia.mcarchipelago.client.utils.MCClient;
 import fr.euclesia.mcarchipelago.registry.APTrackerRegistry;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.resources.Identifier;
 //? if >=26.3 {
 /*import org.lwjgl.sdl.SDLMouse;
 *///?} else {
 import org.lwjgl.glfw.GLFW;
 //?}
-
-import java.util.HashMap;
-import java.util.Map;
 
 /**
  * Hold-to-hint: holding an item-unlock tile (Knowledge, Structure Unlocks, Entity Unlocks — any
@@ -44,9 +39,6 @@ import java.util.Map;
  */
 public final class HintHoldTracker {
     private static final long HOLD_MILLIS = 1500;
-    // Prevents an accidental re-hold (or holding through the confirmation) from immediately
-    // re-sending the same hint request.
-    private static final long COOLDOWN_MILLIS = 30_000;
     // Minecraft's own purple, arriving left to right as the hold completes: the tile turning purple
     // is the "this is about to hint" signal.
     //
@@ -70,8 +62,6 @@ public final class HintHoldTracker {
     private static Identifier heldId;
     private static long holdStartMillis;
     private static boolean fired;
-
-    private static final Map<Identifier, Long> lastFiredAt = new HashMap<>();
 
     /**
      * Called once per frame for the tile under the cursor, by whichever screen is rendering. Only
@@ -166,9 +156,8 @@ public final class HintHoldTracker {
             return;
         }
         if (heldId == null) {
-            Long last = lastFiredAt.get(id);
-            if (last != null && System.currentTimeMillis() - last < COOLDOWN_MILLIS) {
-                return; // still cooling down; don't start a visible hold yet
+            if (awaitingSince != 0 && System.currentTimeMillis() - awaitingSince < ANSWER_TIMEOUT_MILLIS) {
+                return; // the last request's answer is not in yet; don't start a visible hold
             }
             heldId = id;
             holdStartMillis = System.currentTimeMillis();
@@ -178,63 +167,23 @@ public final class HintHoldTracker {
         long elapsed = System.currentTimeMillis() - holdStartMillis;
         if (!fired && elapsed >= HOLD_MILLIS) {
             fired = true;
-            lastFiredAt.put(id, System.currentTimeMillis());
+            awaitingSince = System.currentTimeMillis();
             HintClient.requestHint(id);
-            // Close the screen: tiles read their description when the screen builds them, so the
-            // hinted location only shows on a fresh open. Kept, to be reopened once the hint is in
-            // (see clientTick). Deferred, because this runs mid-render.
-            Minecraft minecraft = Minecraft.getInstance();
-            closedForHint = MCClient.screen();
-            closedAtMillis = System.currentTimeMillis();
-            hintArrived = false;
-            minecraft.execute(() -> MCClient.setScreen(null));
         }
     }
 
-    // The screen a hint request closed, waiting to be put back; when it closed; and whether the new
-    // hint list is in yet.
-    private static Screen closedForHint;
-    private static long closedAtMillis;
-    private static boolean hintArrived;
-    // The answer is usually back within a frame or two, and a screen that blinks shut and straight
-    // back open reads as a glitch rather than as "your hint is in". So it stays closed at least this
-    // long, however fast the answer.
-    private static final long REOPEN_MIN_MILLIS = 1_000;
-    // A hint that changes nothing (the item was already hinted, or no room is connected) never sends
-    // a new hint list, so the screen comes back on its own after this long.
-    private static final long REOPEN_TIMEOUT_MILLIS = 5_000;
-
-    /** The hint list has arrived: the closed screen can come back once {@link #REOPEN_MIN_MILLIS} is up. */
-    public static void onHintsArrived() {
-        hintArrived = true;
-    }
-
-    /** Once per client tick: reopens the closed screen once its hint is in, or once waiting is pointless. */
-    public static void clientTick() {
-        if (closedForHint == null) {
-            return;
-        }
-        long waited = System.currentTimeMillis() - closedAtMillis;
-        if ((hintArrived && waited >= REOPEN_MIN_MILLIS) || waited >= REOPEN_TIMEOUT_MILLIS) {
-            reopen();
-        }
-    }
+    // When the last request went out, 0 once its answer is in. A request that changes nothing (every
+    // copy already hinted, no room connected) gets no new hint list, so waiting ends on its own.
+    private static long awaitingSince;
+    private static final long ANSWER_TIMEOUT_MILLIS = 5_000;
 
     /**
-     * Puts back the screen the last hint request closed. The same instance, not a new one, so it works
-     * the same for a compat mod's replacement screen — but rebuilt: vanilla only runs a screen's init
-     * the first time it is shown, and without it the advancement screen would come back with the
-     * tiles (and descriptions) it had before the hint, no longer listening for advancement changes
-     * either. Its init re-registers it, which rebuilds every tile and restores the selected tab.
-     * Skipped if the player has opened something else in the meantime.
+     * A new hint list has arrived: the next hold can start, and the open advancement screen rebuilds
+     * its tiles in place so their descriptions show the new locations.
      */
-    private static void reopen() {
-        Screen screen = closedForHint;
-        closedForHint = null;
-        Minecraft minecraft = Minecraft.getInstance();
-        if (screen != null && MCClient.screen() == null && minecraft.player != null) {
-            AEMScreenButtons.reopen(screen);
-        }
+    public static void onHintsArrived() {
+        awaitingSince = 0;
+        AdvancementRefresh.refresh();
     }
 
     /**

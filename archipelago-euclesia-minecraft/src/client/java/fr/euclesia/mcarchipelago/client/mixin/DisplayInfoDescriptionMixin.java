@@ -31,7 +31,7 @@ import java.util.List;
  *
  * <p>Hooked on the display rather than the widget so every advancement screen shows it, vanilla's
  * and the compat mods' alike. Screens read the description when they build a tile, so a hint that
- * lands while the screen is open shows the next time it is opened.
+ * lands while the screen is open rebuilds its tiles ({@code AdvancementRefresh}).
  */
 @Mixin(DisplayInfo.class)
 public abstract class DisplayInfoDescriptionMixin {
