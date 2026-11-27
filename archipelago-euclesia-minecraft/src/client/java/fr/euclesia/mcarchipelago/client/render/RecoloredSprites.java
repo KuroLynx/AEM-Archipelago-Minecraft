@@ -55,7 +55,21 @@ public final class RecoloredSprites {
         if (sprite == null) {
             return Optional.empty();
         }
-        return CACHE.computeIfAbsent(sprite + "#" + rgb, ignored -> build(graphics, sprite, rgb));
+        return get(graphics, sprite, rgb, rgb);
+    }
+
+    /**
+     * {@code sprite} split diagonally: pixels above the top-right to bottom-left diagonal
+     * ({@code x/w + y/h < 1}) take {@code topLeft}, the rest {@code bottomRight}. Otherwise the same
+     * repaint as {@link #get(GuiGraphicsExtractor, Identifier, int)}, which is this with one colour.
+     */
+    public static Optional<Repaint> get(GuiGraphicsExtractor graphics, Identifier sprite, int topLeft,
+                                        int bottomRight) {
+        if (sprite == null) {
+            return Optional.empty();
+        }
+        return CACHE.computeIfAbsent(sprite + "#" + topLeft + "/" + bottomRight,
+                ignored -> build(graphics, sprite, topLeft, bottomRight));
     }
 
     /** Drops every repaint, so the next draw rebuilds from the artwork now in play. */
@@ -63,7 +77,8 @@ public final class RecoloredSprites {
         CACHE.clear();
     }
 
-    private static Optional<Repaint> build(GuiGraphicsExtractor graphics, Identifier sprite, int rgb) {
+    private static Optional<Repaint> build(GuiGraphicsExtractor graphics, Identifier sprite, int topLeft,
+                                           int bottomRight) {
         NativeImage source;
         try {
             TextureAtlas atlas = ((GuiSpritesAccessor) graphics).archipelago_euclesia$guiSprites();
@@ -84,11 +99,12 @@ public final class RecoloredSprites {
         // A copy: the original belongs to the atlas and is drawn from as it is.
         NativeImage image = new NativeImage(source.getWidth(), source.getHeight(), false);
         image.copyFrom(source);
-        repaint(image, rgb, reference);
+        repaint(image, topLeft, bottomRight, reference);
 
         Identifier texture = Identifier.fromNamespaceAndPath(AEM.MOD_ID,
                 "repainted/" + sprite.getNamespace() + "/" + sprite.getPath() + "_"
-                        + Integer.toHexString(rgb));
+                        + Integer.toHexString(topLeft)
+                        + (topLeft == bottomRight ? "" : "_" + Integer.toHexString(bottomRight)));
         Minecraft.getInstance().getTextureManager()
                 .register(texture, new DynamicTexture(texture::toString, image));
         return Optional.of(new Repaint(texture, image.getWidth(), image.getHeight()));
@@ -112,17 +128,20 @@ public final class RecoloredSprites {
                 .orElse(0);
     }
 
-    private static void repaint(NativeImage image, int rgb, int reference) {
-        int red = (rgb >> 16) & 0xFF;
-        int green = (rgb >> 8) & 0xFF;
-        int blue = rgb & 0xFF;
-        for (int y = 0; y < image.getHeight(); y++) {
-            for (int x = 0; x < image.getWidth(); x++) {
+    private static void repaint(NativeImage image, int topLeft, int bottomRight, int reference) {
+        int width = image.getWidth();
+        int height = image.getHeight();
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
                 int argb = image.getPixel(x, y);
                 int alpha = argb >>> 24;
                 if (alpha == 0) {
                     continue;
                 }
+                int rgb = x * height + y * width < width * height ? topLeft : bottomRight;
+                int red = (rgb >> 16) & 0xFF;
+                int green = (rgb >> 8) & 0xFF;
+                int blue = rgb & 0xFF;
                 float scale = brightness(argb & 0xFFFFFF) / (float) reference;
                 image.setPixel(x, y, (alpha << 24)
                         | (scaled(red, scale) << 16)

@@ -52,6 +52,16 @@ public final class AdvancementRenderHooks {
      */
     public static void drawFrame(GuiGraphicsExtractor graphics, RenderPipeline pipeline, Identifier sprite,
                                  int x, int y, int width, int height, Identifier id, int plainArgb) {
+        Integer split = collectedSplitColor(id);
+        if (split != null) {
+            Optional<RecoloredSprites.Repaint> repaint =
+                    RecoloredSprites.get(graphics, sprite, split, LogicColors.RGB_COLLECTED);
+            if (repaint.isPresent()) {
+                graphics.blit(pipeline, repaint.get().texture(), x, y, 0.0F, 0.0F, width, height,
+                        repaint.get().width(), repaint.get().height());
+                return;
+            }
+        }
         drawFrame(graphics, pipeline, sprite, x, y, width, height, id == null ? null : frameColor(id), plainArgb);
         int filled = Math.round(width * progress(id));
         if (filled <= 0 || filled >= width) {
@@ -60,6 +70,19 @@ public final class AdvancementRenderHooks {
         graphics.enableScissor(x + width - filled, y, x + width, y + height);
         drawFrame(graphics, pipeline, sprite, x, y, width, height, LogicColors.RGB_CHECKED, plainArgb);
         graphics.disableScissor();
+    }
+
+    /**
+     * A collected (blue) tile that is red or yellow in logic gets that colour in its frame's top-left
+     * half, so a release or collect does not hide that the check was not reachable here. Null for
+     * any other tile, including a collected one that is in logic (it stays plain blue).
+     */
+    private static Integer collectedSplitColor(Identifier id) {
+        if (id == null || LogicProviders.stateFor(id) != LogicState.COLLECTED) {
+            return null;
+        }
+        LogicState logic = LogicProviders.logicBehindCollected(id);
+        return logic == LogicState.OUT_OF_LOGIC || logic == LogicState.GLITCHABLE ? LogicColors.rgb(logic) : null;
     }
 
     // Search: tiles that don't match are dimmed, frame and icon alike.
