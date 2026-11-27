@@ -139,7 +139,7 @@ public final class ArchipelagoChatListener implements APEventListener {
         if ((flags & 0b010) != 0) {
             return ChatFormatting.BLUE;         // useful
         }
-        return ChatFormatting.AQUA;             // filler
+        return ChatFormatting.DARK_AQUA;        // filler
     }
 
     private static ChatFormatting apColor(String name) {
