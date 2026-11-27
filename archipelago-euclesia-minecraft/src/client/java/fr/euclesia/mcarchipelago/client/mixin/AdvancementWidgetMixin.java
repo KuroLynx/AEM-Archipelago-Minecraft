@@ -8,6 +8,7 @@ import com.mojang.blaze3d.pipeline.RenderPipeline;
 import fr.euclesia.mcarchipelago.client.gui.DescriptionScroll;
 import fr.euclesia.mcarchipelago.client.hint.HintHoldTracker;
 import fr.euclesia.mcarchipelago.client.render.AdvancementRenderHooks;
+import fr.euclesia.mcarchipelago.client.render.HintBadge;
 import fr.euclesia.mcarchipelago.client.utils.MixinTargets;
 import net.minecraft.advancements.AdvancementNode;
 import net.minecraft.advancements.AdvancementProgress;
@@ -96,7 +97,7 @@ public abstract class AdvancementWidgetMixin {
      * Draw a live mob as the icon for tracker-tab tiles (kill/boss/mob-unlock). The vanilla code
      * draws the JSON item icon via {@code fakeItem}; we redirect it and render the actual entity
      * instead, falling back to the item icon for structures, the tab root, and anything that
-     * can't resolve to a living entity.
+     * can't resolve to a living entity. The hint badge goes on straight after, over frame and icon.
      */
     @Redirect(
             method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;II)V",
@@ -104,11 +105,33 @@ public abstract class AdvancementWidgetMixin {
                     value = "INVOKE",
                     target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;fakeItem(Lnet/minecraft/world/item/ItemStack;II)V"))
     private void archipelago_euclesia$trackerIcon(GuiGraphicsExtractor graphics, ItemStack icon, int x, int y) {
-        if (advancementNode != null
-                && AdvancementRenderHooks.tryDrawTileIcon(graphics, advancementNode.holder().id(), x, y)) {
-            return;
+        Identifier id = advancementNode == null ? null : advancementNode.holder().id();
+        if (!AdvancementRenderHooks.tryDrawTileIcon(graphics, id, x, y)) {
+            graphics.fakeItem(icon, x, y);
         }
+        AdvancementRenderHooks.drawHintBadge(graphics, id, x, y);
+    }
+
+    /**
+     * A hovered tile is drawn a second time by {@code extractHover}, box, frame and icon last, which
+     * would cover the badge: put it back on top of that icon.
+     */
+    @Redirect(
+            method = MixinTargets.EXTRACT_HOVER,
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;fakeItem(Lnet/minecraft/world/item/ItemStack;II)V"))
+    private void archipelago_euclesia$hoverIcon(GuiGraphicsExtractor graphics, ItemStack icon, int x, int y) {
         graphics.fakeItem(icon, x, y);
+        AdvancementRenderHooks.drawHintBadge(graphics, advancementNode == null ? null : advancementNode.holder().id(), x, y);
+    }
+
+    /** No tile tooltip while the cursor is on a hint badge: the badge shows its own (see {@code HintBadge}). */
+    @Inject(method = MixinTargets.EXTRACT_HOVER, at = @At("HEAD"), cancellable = true)
+    private void archipelago_euclesia$yieldToBadge(CallbackInfo ci) {   // no arguments: 26.3 added one
+        if (HintBadge.hovered()) {
+            ci.cancel();
+        }
     }
 
     /** Reports this tile's hover state to {@link HintHoldTracker} every frame it is tested. */

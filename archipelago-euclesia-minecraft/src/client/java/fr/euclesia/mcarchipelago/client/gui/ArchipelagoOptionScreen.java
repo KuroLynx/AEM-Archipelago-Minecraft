@@ -5,6 +5,7 @@ import fr.euclesia.mcarchipelago.archipelago.APSessionState;
 import fr.euclesia.mcarchipelago.archipelago.ChatFilterPreference;
 import fr.euclesia.mcarchipelago.archipelago.DeathLinkPreference;
 import fr.euclesia.mcarchipelago.client.connect.APConnectConfig;
+import fr.euclesia.mcarchipelago.client.hint.HintAlertConfig;
 import fr.euclesia.mcarchipelago.client.net.ChatFilterClient;
 import fr.euclesia.mcarchipelago.client.utils.MCClient;
 import net.minecraft.client.Minecraft;
@@ -13,13 +14,16 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
+import java.util.Locale;
+
 /**
  * Archipelago options / status panel, opened from the title and options screens. Connection
  * credentials are entered in the world-creation screen ({@link ArchipelagoCreateTab}), so this
  * screen no longer connects — once a session is live it shows the slot's details and the options
  * that can change at runtime: a DeathLink on/off toggle, a chat-filter on/off toggle (also bound
  * to the {@code key.aem.chat_filter} keybind, default H), and a Resync button (re-pull received
- * items).
+ * items). The hint-alert filter ({@link HintAlertConfig}) is a client setting and shows with or
+ * without a session.
  */
 public final class ArchipelagoOptionScreen extends Screen {
 
@@ -39,30 +43,53 @@ public final class ArchipelagoOptionScreen extends Screen {
     @Override
     protected void init() {
         int left = this.width / 2 - PANEL_WIDTH / 2;
-        int buttonsTop = this.height / 4 + 60;
+        // Just under the slot details (two lines from height / 4), so six rows still fit a 240-high GUI.
+        int row = this.height / 4 + 32;
 
         // Runtime options only exist for a live session; otherwise just an explanatory line + Back.
         if (isConnected()) {
             deathLinkButton = addRenderableWidget(Button.builder(deathLinkLabel(), button -> toggleDeathLink())
-                    .bounds(left, buttonsTop, PANEL_WIDTH, BUTTON_HEIGHT)
+                    .bounds(left, row, PANEL_WIDTH, BUTTON_HEIGHT)
                     .build());
+            row += ROW;
             chatFilterButton = addRenderableWidget(Button.builder(chatFilterLabel(), button -> toggleChatFilter())
-                    .bounds(left, buttonsTop + ROW, PANEL_WIDTH, BUTTON_HEIGHT)
+                    .bounds(left, row, PANEL_WIDTH, BUTTON_HEIGHT)
                     .build());
+            row += ROW;
             addRenderableWidget(Button.builder(Component.translatable("gui.aem.options.resync"), button -> resync())
-                    .bounds(left, buttonsTop + ROW * 2, PANEL_WIDTH, BUTTON_HEIGHT)
+                    .bounds(left, row, PANEL_WIDTH, BUTTON_HEIGHT)
                     .build());
+            row += ROW;
         }
+
+        // Which hinted locations alert: a client setting, so it is there with no session too.
+        addRenderableWidget(Button.builder(hintAlertsLabel(), this::cycleHintAlerts)
+                .bounds(left, row, PANEL_WIDTH, BUTTON_HEIGHT)
+                .build());
+        row += ROW;
 
         // Dump the data-driven content-pack files (works with no session — even from the title menu).
         addRenderableWidget(Button.builder(Component.translatable("gui.aem.dump.open"),
                         button -> MCClient.setScreen(new DumpScreen(this)))
-                .bounds(left, buttonsTop + ROW * 3, PANEL_WIDTH, BUTTON_HEIGHT)
+                .bounds(left, row, PANEL_WIDTH, BUTTON_HEIGHT)
                 .build());
+        row += ROW;
 
         addRenderableWidget(Button.builder(Component.translatable("gui.aem.connect.back"), button -> onClose())
-                .bounds(left, buttonsTop + ROW * 4 + 8, PANEL_WIDTH, BUTTON_HEIGHT)
+                .bounds(left, row + 8, PANEL_WIDTH, BUTTON_HEIGHT)
                 .build());
+    }
+
+    private static Component hintAlertsLabel() {
+        return Component.translatable("gui.aem.hint.alerts", Component.translatable(
+                "gui.aem.hint.alerts." + HintAlertConfig.get().alerts.name().toLowerCase(Locale.ROOT)));
+    }
+
+    private void cycleHintAlerts(Button button) {
+        HintAlertConfig config = HintAlertConfig.get();
+        config.alerts = config.alerts.next();
+        config.save();
+        button.setMessage(hintAlertsLabel());
     }
 
     private boolean isConnected() {

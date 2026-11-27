@@ -55,6 +55,16 @@
   "gui.aem.options.resync": "Resync",
   "gui.aem.options.disconnected": "Not connected. Connect from the world creation screen.",
 
+  "gui.aem.hint.alerts": "Hint alerts: %s",
+  "gui.aem.hint.alerts.progression_useful": "Progression + useful",
+  "gui.aem.hint.alerts.progression": "Progression",
+  "gui.aem.hint.alerts.all": "All",
+  "gui.aem.hint.alerts.off": "OFF",
+  "gui.aem.hint.badge.for": "for %s",
+  "toast.aem.hint.title": "Hinted location available",
+  "message.aem.hint.available": "[AEM] Hinted location available: %s - %s for %s",
+  "message.aem.hint.open_failed": "That advancement is not in this world.",
+
   "gui.aem.dump.open": "Dump Content Pack",
   "gui.aem.dump.title": "Dump Content Pack",
   "gui.aem.dump.dir": "Writes to .minecraft/aem/",

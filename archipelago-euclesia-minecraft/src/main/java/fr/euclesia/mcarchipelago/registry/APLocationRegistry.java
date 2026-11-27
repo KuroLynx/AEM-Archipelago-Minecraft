@@ -11,6 +11,8 @@ import java.util.Set;
 
 public final class APLocationRegistry {
     private final Map<String, Long> idsByGameId = new HashMap<>();
+    // The reverse of idsByGameId, for a hint alert that knows only the location: which tile it is.
+    private final Map<Long, String> gameIdsById = new HashMap<>();
     private final Map<String, Long> idsByName = new HashMap<>();
     private final Map<Long, String> namesById = new HashMap<>();
     private final Set<Long> missing = new HashSet<>();
@@ -34,6 +36,8 @@ public final class APLocationRegistry {
     public void loadSlotData(APSlotData slotData) {
         idsByGameId.clear();
         idsByGameId.putAll(slotData.locationIdsByGameId());
+        gameIdsById.clear();
+        idsByGameId.forEach((gameId, id) -> gameIdsById.put(id, gameId));
         missing.clear();
         checked.clear();
         checkedVersion++;
@@ -71,6 +75,11 @@ public final class APLocationRegistry {
 
     public Optional<Long> idForGameId(String gameId) {
         return Optional.ofNullable(idsByGameId.get(gameId));
+    }
+
+    /** The game id (an advancement id) of one of this seed's locations, if it has one. */
+    public Optional<String> gameIdForId(long locationId) {
+        return Optional.ofNullable(gameIdsById.get(locationId));
     }
 
     /**
