@@ -151,13 +151,25 @@ def _implies(x, y, memo: dict, split: bool = True) -> bool:
     isn't there. Nodes are interned, so equal subtrees are the same object."""
     if x is y:
         return True
-    key = (x.key(), y.key(), split)
+    # Keyed by identity: nodes are interned in ast._NODES, which is never cleared, so an id is never
+    # reused for another shape and equal subtrees are one object.
+    key = (id(x), id(y), split)
     hit = memo.get(key)
     if hit is None:
+        # split only adds a clause, so a True without it also holds with it, and a False with it also
+        # holds without it.
+        other = memo.get((key[0], key[1], not split))
+        if other is split:
+            return other
         tx, ty = type(x), type(y)
-        # Counts: holding n copies of an item means holding any m <= n (Has(i, 4) implies Has(i, 1),
-        # never the reverse). This is the only leaf rule; everything else is structure.
-        hit = ((tx is Has and ty is Has and x.item == y.item and x.player == y.player
+        # Identity shortcuts first: each is a True the clauses below reach the long way.
+        hit = ((tx is And and (y in x.children
+                               or (ty is And and all(c in x.children for c in y.children))))
+               or (ty is Or and (x in y.children
+                                 or (tx is Or and all(c in y.children for c in x.children))))
+               # Counts: holding n copies of an item means holding any m <= n (Has(i, 4) implies
+               # Has(i, 1), never the reverse). This is the only leaf rule; everything else is structure.
+               or (tx is Has and ty is Has and x.item == y.item and x.player == y.player
                 and x.count >= y.count)
                or (ty is And and all(_implies(x, c, memo, split) for c in y.children))
                or (tx is Or and all(_implies(c, y, memo, split) for c in x.children))
