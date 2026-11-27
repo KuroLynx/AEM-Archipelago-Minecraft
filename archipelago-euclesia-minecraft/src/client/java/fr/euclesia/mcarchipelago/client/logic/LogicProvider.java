@@ -20,6 +20,14 @@ public interface LogicProvider {
     LogicState stateFor(Identifier advancementId);
 
     /**
+     * For a {@link LogicState#COLLECTED} tile: the state it would have if its check were not done
+     * ({@code IN_LOGIC}, {@code OUT_OF_LOGIC} or {@code GLITCHABLE}). Meaningless for other tiles.
+     */
+    default LogicState logicBehindCollected(Identifier advancementId) {
+        return LogicState.UNKNOWN;
+    }
+
+    /**
      * Why a tile has its colour: the location's cheapest routes, best first (see {@link LogicExplain}).
      * {@code null} when there is nothing to explain (no location, or already checked).
      */

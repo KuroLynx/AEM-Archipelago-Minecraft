@@ -27,6 +27,12 @@ public final class LogicProviders {
         return state == null ? LogicState.UNKNOWN : state;
     }
 
+    /** See {@link LogicProvider#logicBehindCollected}. Never returns {@code null}. */
+    public static LogicState logicBehindCollected(Identifier advancementId) {
+        LogicState state = active.logicBehindCollected(advancementId);
+        return state == null ? LogicState.UNKNOWN : state;
+    }
+
     /** See {@link LogicProvider#explain}; {@code null} when there is nothing to explain. */
     public static LogicProvider.Explanation explain(Identifier advancementId) {
         return active.explain(advancementId);

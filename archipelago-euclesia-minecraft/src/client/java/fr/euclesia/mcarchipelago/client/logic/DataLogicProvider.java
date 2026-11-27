@@ -40,6 +40,16 @@ public final class DataLogicProvider implements LogicProvider {
 
     @Override
     public LogicState stateFor(Identifier advancementId) {
+        return state(advancementId, false);
+    }
+
+    /** {@link #stateFor} with checks ignored, so a collected tile shows the logic behind it. */
+    @Override
+    public LogicState logicBehindCollected(Identifier advancementId) {
+        return state(advancementId, true);
+    }
+
+    private LogicState state(Identifier advancementId, boolean ignoreChecks) {
         ArchipelagoClient client = AEM.ARCHIPELAGO.client();
         // Loaded locations rather than a live socket: in singleplayer an offline world restores the
         // same registries this reads, so the overlay keeps colouring instead of going dark the
@@ -60,10 +70,10 @@ public final class DataLogicProvider implements LogicProvider {
         // red while fewer than required can be reached, green once enough are reachable, blue once
         // enough are checked, gray once enough are earned. Same logic evaluation as the per-location tiles.
         if (gameId.equals(APTrackerRegistry.GOAL_ADVANCEMENTS_ID)) {
-            return goalAdvancementsState(client);
+            return goalAdvancementsState(client, ignoreChecks);
         }
         if (gameId.equals(APTrackerRegistry.GOAL_BOSSES_ID)) {
-            return goalBossesState(client);
+            return goalBossesState(client, ignoreChecks);
         }
 
         // Tracker-tab tiles (aem:*) are coloured from their AP linkage, not the logic graph.
@@ -86,7 +96,7 @@ public final class DataLogicProvider implements LogicProvider {
 
         APLocationRegistry locations = client.registries().apLocations();
         Optional<Long> locationId = locations.idForGameId(gameId);
-        if (locationId.isPresent() && locations.isChecked(locationId.get())) {
+        if (!ignoreChecks && locationId.isPresent() && locations.isChecked(locationId.get())) {
             return isEarned(advancementId) ? LogicState.CHECKED : LogicState.COLLECTED;
         }
 
@@ -205,9 +215,13 @@ public final class DataLogicProvider implements LogicProvider {
      * blue once enough are checked (a release / collect / another client checks without earning, like
      * a per-location tile), green once enough are reachable, red while fewer than required can be reached.
      */
-    private static LogicState goalState(int reachable, int checked, int earned, int required) {
+    private static LogicState goalState(int reachable, int checked, int earned, int required,
+                                        boolean ignoreChecks) {
         if (required <= 0) {
             return LogicState.UNKNOWN;
+        }
+        if (ignoreChecks) {
+            return reachable >= required ? LogicState.IN_LOGIC : LogicState.OUT_OF_LOGIC;
         }
         if (earned >= required) {
             return LogicState.CHECKED;
@@ -219,7 +233,7 @@ public final class DataLogicProvider implements LogicProvider {
     }
 
     /** Counts over every "Advancement: …" location: how many are reachable and how many are checked. */
-    private LogicState goalAdvancementsState(ArchipelagoClient client) {
+    private LogicState goalAdvancementsState(ArchipelagoClient client, boolean ignoreChecks) {
         LogicGraph graph = currentGraph(client);
         if (graph == null) {
             return LogicState.UNKNOWN;
@@ -247,11 +261,11 @@ public final class DataLogicProvider implements LogicProvider {
         }
         // The goal can never need more advancements than exist this seed (mirrors the apworld clamp).
         int required = Math.min(intFromSlotData(client, "advancements_required"), total);
-        return goalState(reachable, reached, earned, required);
+        return goalState(reachable, reached, earned, required, ignoreChecks);
     }
 
     /** Counts over the slot's {@code boss_list}: how many goal bosses are reachable and killed. */
-    private LogicState goalBossesState(ArchipelagoClient client) {
+    private LogicState goalBossesState(ArchipelagoClient client, boolean ignoreChecks) {
         LogicGraph graph = currentGraph(client);
         if (graph == null) {
             return LogicState.UNKNOWN;
@@ -279,7 +293,7 @@ public final class DataLogicProvider implements LogicProvider {
         // from a release or collect. The tile itself can: the server awards its per-boss criterion only
         // on a kill in this run (RootAdvancementService.recordBossKill), so it is done once all are.
         int earned = isEarned(Identifier.parse(APTrackerRegistry.GOAL_BOSSES_ID)) ? bossList.size() : 0;
-        return goalState(reachable, reached, earned, bossList.size());
+        return goalState(reachable, reached, earned, bossList.size(), ignoreChecks);
     }
 
     private static boolean isChecked(APLocationRegistry locations, String gameId) {
