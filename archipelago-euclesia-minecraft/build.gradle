@@ -25,6 +25,7 @@ repositories {
 
 loom {
 	splitEnvironmentSourceSets()
+	accessWidenerPath = rootProject.file("src/main/resources/aem.accesswidener")
 
 	mods {
 		"aem" {
