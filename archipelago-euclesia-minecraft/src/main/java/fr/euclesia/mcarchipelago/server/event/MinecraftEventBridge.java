@@ -25,7 +25,6 @@ import fr.euclesia.mcarchipelago.server.gameplay.TrapMobService;
 import fr.euclesia.mcarchipelago.server.gameplay.TrapPlatformService;
 import fr.euclesia.mcarchipelago.server.runtime.AEMServerRuntime;
 import fr.euclesia.mcarchipelago.server.session.APSessionCache;
-import fr.euclesia.mcarchipelago.server.session.HintAlertStore;
 import fr.euclesia.mcarchipelago.server.session.PendingChecks;
 import fr.euclesia.mcarchipelago.server.runtime.APSlotGate;
 import fr.euclesia.mcarchipelago.server.service.ChatFilterSetting;
@@ -75,7 +74,6 @@ public final class MinecraftEventBridge {
             // locally), but loading it here alongside DeathLink keeps every world-persisted
             // Archipelago setting restored in one place, before anyone can join.
             ChatFilterSetting.load(worldDir);
-            HintAlertStore.load(worldDir);
 
             APWorldConnection pending = APWorldConnection.takePending();
             if (pending != null) {
