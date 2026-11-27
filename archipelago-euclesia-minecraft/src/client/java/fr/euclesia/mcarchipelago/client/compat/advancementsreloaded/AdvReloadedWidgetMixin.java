@@ -8,6 +8,7 @@ import com.mojang.blaze3d.pipeline.RenderPipeline;
 import fr.euclesia.mcarchipelago.client.hint.HintHoldTracker;
 import fr.euclesia.mcarchipelago.client.render.AdvancementRenderHooks;
 import fr.euclesia.mcarchipelago.client.render.HintBadge;
+import fr.euclesia.mcarchipelago.client.render.TrackerGrid;
 import fr.euclesia.mcarchipelago.client.utils.MixinTargets;
 import net.minecraft.advancements.AdvancementNode;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -149,5 +150,15 @@ public abstract class AdvReloadedWidgetMixin {
                                                float alpha, int tabScreenX, int tabScreenY,
                                                CallbackInfo ci) {
         archipelago_euclesia$boxRight = 0;
+    }
+
+    /** No connector lines on a tracker grid tab (see {@code AdvReloadedTabMixin}). */
+    @Inject(method = "renderLines(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIZ)V", at = @At("HEAD"),
+            cancellable = true)
+    private void archipelago_euclesia$gridLines(GuiGraphicsExtractor graphics, int x, int y, boolean border,
+                                                CallbackInfo ci) {
+        if (advancement != null && TrackerGrid.applies(advancement.root().holder().id().toString())) {
+            ci.cancel();
+        }
     }
 }
