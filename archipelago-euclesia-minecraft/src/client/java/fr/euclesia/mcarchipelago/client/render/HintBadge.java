@@ -13,6 +13,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import org.joml.Vector2f;
 
+import java.util.Optional;
+
 /**
  * The hint badge on an advancement tile: a small diamond in the tile's top-right corner, filled with
  * the hinted item's classification colour, carrying "!" when the location is in logic and "?" when
@@ -122,9 +124,8 @@ public final class HintBadge {
     }
 
     /**
-     * Draws the hovered badge's box, if any, above everything the screen drew: one vanilla tile bar
-     * reading "item for receiver", the item in its classification colour. The bar is not repainted in
-     * that colour, as the item would vanish into it.
+     * Draws the hovered badge's box, if any, above everything the screen drew: one title bar in the
+     * classification colour (vanilla's tile bar, repainted, not tinted) reading "item for receiver".
      */
     public static void drawTooltip(GuiGraphicsExtractor graphics) {
         OwnHint hint = hovered;
@@ -133,20 +134,35 @@ public final class HintBadge {
         }
         int rgb = LogicColors.rgb(ArchipelagoChatListener.itemColor(hint.flags()));
         Font font = Minecraft.getInstance().font;
-        String item = hint.item();
-        String receiver = " " + Component.translatable("gui.aem.hint.badge.for", hint.receiver()).getString();
-        int width = Math.min(font.width(item) + font.width(receiver) + PADDING * 2, MAX_WIDTH);
+        String title = hint.item() + " " + Component.translatable("gui.aem.hint.badge.for", hint.receiver()).getString();
+        int width = Math.min(font.width(title) + PADDING * 2, MAX_WIDTH);
 
         // Beside the cursor, kept on screen.
         int x = Math.min(mouseX + 12, graphics.guiWidth() - width);
         int y = Math.clamp(mouseY - 12, 0, Math.max(0, graphics.guiHeight() - BAR_HEIGHT));
 
         graphics.nextStratum();
-        graphics.blitSprite(RenderPipelines.GUI_TEXTURED, BAR_SPRITE, x, y, width, BAR_HEIGHT);
-        String shownItem = font.plainSubstrByWidth(item, width - PADDING * 2);
-        int itemWidth = font.width(shownItem);
-        graphics.text(font, shownItem, x + PADDING, y + 9, OPAQUE | rgb);
-        graphics.text(font, font.plainSubstrByWidth(receiver, width - PADDING * 2 - itemWidth),
-                x + PADDING + itemWidth, y + 9, 0xFFFFFFFF);
+        drawBar(graphics, x, y, width, rgb);
+        graphics.text(font, font.plainSubstrByWidth(title, width - PADDING * 2), x + PADDING, y + 9, 0xFFFFFFFF);
+    }
+
+    /**
+     * Vanilla's tile bar redrawn in {@code rgb}: the repainted sprite drawn the way vanilla draws a
+     * bar of any width, its left part from the sprite's left edge and its right part from the
+     * sprite's right edge, so both rounded ends survive. The plain bar if the sprite cannot be read.
+     */
+    private static void drawBar(GuiGraphicsExtractor graphics, int x, int y, int width, int rgb) {
+        Optional<RecoloredSprites.Repaint> repaint = RecoloredSprites.get(graphics, BAR_SPRITE, rgb);
+        if (repaint.isEmpty()) {
+            graphics.blitSprite(RenderPipelines.GUI_TEXTURED, BAR_SPRITE, x, y, width, BAR_HEIGHT);
+            return;
+        }
+        RecoloredSprites.Repaint bar = repaint.get();
+        int leftPart = Math.min(width / 2, bar.width());
+        int rightPart = Math.min(width - leftPart, bar.width());
+        graphics.blit(RenderPipelines.GUI_TEXTURED, bar.texture(), x, y, 0.0F, 0.0F, leftPart, BAR_HEIGHT,
+                bar.width(), bar.height());
+        graphics.blit(RenderPipelines.GUI_TEXTURED, bar.texture(), x + width - rightPart, y,
+                bar.width() - rightPart, 0.0F, rightPart, BAR_HEIGHT, bar.width(), bar.height());
     }
 }
