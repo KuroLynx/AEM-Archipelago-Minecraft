@@ -23,6 +23,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -39,6 +40,9 @@ import java.util.Optional;
  * locations are due is {@link HintAlertRules#due}; this class only feeds it and shows the result.
  */
 public final class HintAlerts {
+    /** What AP location names start with, dropped when a toast falls back to one. */
+    private static final String LOCATION_PREFIX = "Advancement: ";
+
     private static int receivedVersion = -1;
     private static int checkedVersion = -1;
     private static int hintsVersion = -1;
@@ -87,10 +91,22 @@ public final class HintAlerts {
         if (due.isEmpty()) {
             return;
         }
+        List<Long> shown = new ArrayList<>();
         for (long locationId : due) {
-            alert(client, locationId, advancementFor(locationId).orElseThrow(), own.get(locationId));
+            Identifier advancement = advancementFor(locationId).orElseThrow();
+            // Not in the client's advancement data yet (just after joining, the hints come first):
+            // wait for it, so the alert has the tile's own title and icon.
+            if (client.player.connection.getAdvancements().get(advancement) == null) {
+                continue;
+            }
+            alert(client, locationId, advancement, own.get(locationId));
+            shown.add(locationId);
         }
-        HintAlertClient.markAlerted(due);
+        if (shown.size() < due.size()) {
+            // ponytail: re-polls every tick while a tile is missing; hook advancement updates if that ever costs
+            receivedVersion = -1;
+        }
+        HintAlertClient.markAlerted(shown);
     }
 
     /**
@@ -119,11 +135,12 @@ public final class HintAlerts {
         DisplayInfo display = holder == null ? null : holder.value().display().orElse(null);
         Component title = display != null ? title(display)
                 : Component.literal(AEM.ARCHIPELAGO.client().registries().apLocations().nameForId(locationId)
+                        .map(name -> name.startsWith(LOCATION_PREFIX) ? name.substring(LOCATION_PREFIX.length()) : name)
                         .orElse(advancement.toString()));
         ItemStack icon = display != null ? icon(display) : new ItemStack(Items.PAPER);
 
         Component item = Component.literal(hint.item()).withStyle(color);
-        AEMToastHud.push(new HintToast(icon, LogicColors.rgb(color), title));
+        AEMToastHud.push(new HintToast(advancement, icon, LogicColors.rgb(color), title));
         client.player.sendSystemMessage(Component.translatable("message.aem.hint.available",
                         title, item, hint.receiver())
                 .withStyle(style -> style.withClickEvent(new ClickEvent.RunCommand(AdvancementOpener.command(advancement)))));

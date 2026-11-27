@@ -20,7 +20,7 @@ import java.util.List;
  */
 public final class AEMToastStack<T> {
     public static final int MAX_VISIBLE = 5;
-    public static final long IDLE_MS = 5000;
+    public static final long IDLE_MS = 10000;
     public static final long STEP_MS = 1000;
     public static final long ENTER_GAP_MS = 400;
     /** How long entering and leaving slide for; also how long a leaving toast stays drawable. */
