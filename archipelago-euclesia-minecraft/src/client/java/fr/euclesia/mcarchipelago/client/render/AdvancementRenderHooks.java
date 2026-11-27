@@ -6,6 +6,7 @@ package fr.euclesia.mcarchipelago.client.render;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 //?}
 import fr.euclesia.mcarchipelago.AEM;
+import fr.euclesia.mcarchipelago.client.gui.AdvancementOpener;
 import fr.euclesia.mcarchipelago.client.logic.LogicColors;
 import fr.euclesia.mcarchipelago.client.logic.LogicProviders;
 import fr.euclesia.mcarchipelago.client.logic.LogicState;
@@ -126,12 +127,14 @@ public final class AdvancementRenderHooks {
     /**
      * Draws the hint badge ({@link HintBadge}) on tile {@code id} if another slot's hinted item waits
      * behind it, given where the tile's icon was just drawn. Called straight after the icon, so the
-     * badge sits over frame and icon. Nothing for a tile with no hint, or one already done.
+     * badge sits over frame and icon. Nothing for a tile with no hint, or one already done. Also
+     * draws the ring around a tile a hint alert's chat line just opened ({@link AdvancementOpener}).
      */
     public static void drawHintBadge(GuiGraphicsExtractor graphics, Identifier id, int iconX, int iconY) {
         if (id == null) {
             return;
         }
+        AdvancementOpener.drawHighlight(graphics, id, iconX, iconY);
         APLocationRegistry locations = AEM.ARCHIPELAGO.client().registries().apLocations();
         Long locationId = locations.idForGameId(id.toString()).orElse(null);
         if (locationId == null) {
