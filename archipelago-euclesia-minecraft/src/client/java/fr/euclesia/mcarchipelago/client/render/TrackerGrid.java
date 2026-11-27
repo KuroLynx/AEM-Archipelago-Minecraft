@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * Lays a tracker tab (Kills, Entity Unlocks, Structure Unlocks, Knowledge) out as a gapless grid with
@@ -39,6 +40,11 @@ public final class TrackerGrid {
 
     public record Header(int y, Component label) {}
 
+    /** Moves one tile; how depends on whose widget it is (vanilla's or a compat mod's). */
+    public interface Placer<W> {
+        void place(W widget, int x, int y);
+    }
+
     private TrackerGrid() {}
 
     /**
@@ -48,35 +54,46 @@ public final class TrackerGrid {
      *         sections in the slot data)
      */
     public static int layout(AdvancementWidget root, Collection<AdvancementWidget> widgets, List<Header> headers) {
+        return layout(root, widgets, TrackerGrid::id, TrackerGrid::place, headers);
+    }
+
+    /** True when the tab rooted at {@code rootId} is laid out as a grid. */
+    public static boolean applies(String rootId) {
+        return TABS.contains(rootId) && AEM.ARCHIPELAGO.client().registries().apTrackers().hasSections();
+    }
+
+    /** {@link #layout(AdvancementWidget, Collection, List)} for any widget type (the Advancements Reloaded compat). */
+    public static <W> int layout(W root, Collection<W> widgets, Function<W, String> id, Placer<W> placer,
+                                 List<Header> headers) {
         headers.clear();
         APTrackerRegistry trackers = AEM.ARCHIPELAGO.client().registries().apTrackers();
-        if (root == null || !TABS.contains(id(root)) || !trackers.hasSections()) {
+        if (root == null || !applies(id.apply(root))) {
             return -1;
         }
-        Map<String, AdvancementWidget> byId = new LinkedHashMap<>();
-        for (AdvancementWidget widget : widgets) {
+        Map<String, W> byId = new LinkedHashMap<>();
+        for (W widget : widgets) {
             if (widget != root) {
-                byId.put(id(widget), widget);
+                byId.put(id.apply(widget), widget);
             }
         }
-        List<AdvancementWidget> order = new ArrayList<>();
+        List<W> order = new ArrayList<>();
         List<String> sections = new ArrayList<>();
         // The main tab's two goal tiles are not trackers: they open it, under their own header.
         for (String goal : List.of(APTrackerRegistry.GOAL_ADVANCEMENTS_ID, APTrackerRegistry.GOAL_BOSSES_ID)) {
-            AdvancementWidget widget = byId.remove(goal);
+            W widget = byId.remove(goal);
             if (widget != null) {
                 order.add(widget);
                 sections.add("goal");
             }
         }
-        trackers.forEach((id, tracker) -> {
-            AdvancementWidget widget = byId.remove(id);
+        trackers.forEach((trackerId, tracker) -> {
+            W widget = byId.remove(trackerId);
             if (widget != null) {
                 order.add(widget);
                 sections.add(tracker.section());
             }
         });
-        for (AdvancementWidget rest : byId.values()) {  // a check re-parented here: last, no header
+        for (W rest : byId.values()) {  // a check re-parented here: last, no header
             order.add(rest);
             sections.add(null);
         }
@@ -99,14 +116,14 @@ public final class TrackerGrid {
                     y += HEADER_H;
                 }
             }
-            place(order.get(i), col * CELL_W, y);
+            placer.place(order.get(i), col * CELL_W, y);
             if (++col == COLUMNS) {
                 col = 0;
                 y += CELL_H;
             }
         }
         // The category root is the tab button; its tile would be a lone extra cell, so park it.
-        place(root, OFF_SCREEN, OFF_SCREEN);
+        placer.place(root, OFF_SCREEN, OFF_SCREEN);
         return col > 0 ? y + CELL_H : y;
     }
 

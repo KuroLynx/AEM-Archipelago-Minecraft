@@ -7,6 +7,7 @@
 		"AdvReloadedWidgetMixin",
 		"AdvReloadedWidgetAccessor",
 		"AdvReloadedTabMixin",
+		"AdvReloadedTabAccessor",
 		"AdvReloadedScreenMixin"
 	],
 	"injectors": {
