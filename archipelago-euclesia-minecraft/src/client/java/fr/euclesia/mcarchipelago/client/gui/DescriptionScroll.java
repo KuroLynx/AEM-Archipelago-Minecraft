@@ -22,6 +22,7 @@ public final class DescriptionScroll {
     private static boolean seen;
     private static int offset;
     private static int max;
+    private static int visible = VISIBLE_LINES;
 
     private DescriptionScroll() {}
 
@@ -33,16 +34,20 @@ public final class DescriptionScroll {
         seen = false;
     }
 
-    /** The lines of {@code widget}'s description to show this frame; call from its hover drawing. */
-    public static <T> List<T> window(Object widget, List<T> lines) {
+    /**
+     * The lines of {@code widget}'s description to show this frame; call from its hover drawing.
+     * {@code fit} is how many lines fit on screen: the window shrinks to it, at least one line.
+     */
+    public static <T> List<T> window(Object widget, List<T> lines, int fit) {
         if (widget != hovered) {
             hovered = widget;
             offset = 0;
         }
         seen = true;
-        max = Math.max(0, lines.size() - VISIBLE_LINES);
+        visible = Math.clamp(fit, 1, VISIBLE_LINES);
+        max = Math.max(0, lines.size() - visible);
         offset = Math.min(offset, max);
-        return max == 0 ? lines : lines.subList(offset, offset + VISIBLE_LINES);
+        return max == 0 ? lines : lines.subList(offset, offset + visible);
     }
 
     /** Mouse wheel: scrolls the hovered description if it overflows. {@code true} when it took the event. */
@@ -59,9 +64,9 @@ public final class DescriptionScroll {
         if (max == 0) {
             return;
         }
-        int height = VISIBLE_LINES * LINE_HEIGHT;
+        int height = visible * LINE_HEIGHT;
         int left = boxRight - 4;
-        int thumb = Math.max(6, height * VISIBLE_LINES / (VISIBLE_LINES + max));
+        int thumb = Math.max(6, height * visible / (visible + max));
         int thumbTop = top + (height - thumb) * offset / max;
         graphics.fill(left, top, left + 2, top + height, TRACK_ARGB);
         graphics.fill(left, thumbTop, left + 2, thumbTop + thumb, THUMB_ARGB);
