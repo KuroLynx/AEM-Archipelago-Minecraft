@@ -131,10 +131,10 @@ public final class ArchipelagoChatListener implements APEventListener {
     /** AP's item colours by classification flags, as its own clients draw item names. */
     public static ChatFormatting itemColor(int flags) {
         if ((flags & 0b100) != 0) {
-            return ChatFormatting.RED;          // trap
+            return ChatFormatting.DARK_RED;     // trap
         }
         if ((flags & 0b001) != 0) {
-            return ChatFormatting.LIGHT_PURPLE; // progression
+            return ChatFormatting.DARK_PURPLE;  // progression
         }
         if ((flags & 0b010) != 0) {
             return ChatFormatting.BLUE;         // useful
