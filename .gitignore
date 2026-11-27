@@ -8,6 +8,7 @@
 __pycache__/
 *.py[cod]
 *$py.class
+.venv/
 
 # Refactor equivalence-gate fixtures (large, regenerable via `python tools/snapshot_slotdata.py write`)
 /tools/_slotdata_baseline/
