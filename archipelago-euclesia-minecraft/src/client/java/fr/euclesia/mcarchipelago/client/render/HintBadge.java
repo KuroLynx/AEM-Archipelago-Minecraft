@@ -44,7 +44,7 @@ public final class HintBadge {
     private static final int CENTRE_Y = -2 * 2;
     private static final int OUTLINE_RGB = 0x1A1A1A;
     private static final int PRIORITY_RGB = LogicColors.rgb(ChatFormatting.GOLD);
-    private static final int GLYPH_RGB = 0x000000;
+    private static final int GLYPH_RGB = 0xFFFFFF;
     private static final int OPAQUE = 0xFF000000;
     private static final int HALF_ALPHA = 0x80000000;
 
