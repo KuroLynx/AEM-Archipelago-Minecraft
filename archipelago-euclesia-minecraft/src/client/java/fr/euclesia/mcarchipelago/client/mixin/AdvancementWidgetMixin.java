@@ -210,12 +210,31 @@ public abstract class AdvancementWidgetMixin {
         return false;
     }
 
-    /** Starts each frame's collection clean, so a box that moves never leaves a stale edge behind. */
+    /**
+     * Starts each frame's collection clean, so a box that moves never leaves a stale edge behind; and
+     * picks the description window that fits on screen. Vanilla puts the description below the title
+     * box while it ends above the tab's bottom (113), else above it, with nothing keeping it on screen.
+     * The window is as many lines as fit on the roomier side, so vanilla's own choice lands there.
+     * {@code top} is the window's top: the tab's area starts 18 below it.
+     */
     @Inject(method = MixinTargets.EXTRACT_HOVER, at = @At("HEAD"))
-    private void archipelago_euclesia$resetBox(CallbackInfo ci) {   // no arguments: 26.3 added one
+    //? if >=26.3 {
+    /*private void archipelago_euclesia$resetBox(GuiGraphicsExtractor graphics, int scrollX, int scrollY, float fade,
+                                               int left, int top, int screenWidth, CallbackInfo ci) {
+    *///?} else {
+    private void archipelago_euclesia$resetBox(GuiGraphicsExtractor graphics, int scrollX, int scrollY, float fade,
+                                               int left, int top, CallbackInfo ci) {
+    //?}
         archipelago_euclesia$boxRight = 0;
-        archipelago_euclesia$window = DescriptionScroll.window(this, description);
+        int boxTop = scrollY + y + (26 - (9 * titleLines.size() + 17)) / 2;  // vanilla's title box
+        int below = Math.floorDiv(106 - boxTop - (9 * titleLines.size() + 17), 9);
+        int above = Math.floorDiv(top + 18 + boxTop - 6, 9);
+        archipelago_euclesia$window = DescriptionScroll.window(this, description, Math.max(below, above));
     }
+
+    @Shadow
+    @Final
+    private List<FormattedCharSequence> titleLines;
 
     // ---- long descriptions scroll inside the box (DescriptionScroll) ----
 

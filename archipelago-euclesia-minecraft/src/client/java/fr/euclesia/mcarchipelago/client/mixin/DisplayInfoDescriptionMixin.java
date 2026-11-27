@@ -26,12 +26,12 @@ import java.util.List;
  * Rewrites an unlock tile's description in Archipelago's terms. It names the item as AP does
  * ("Structure Unlock: Ancient City"), in AP's colour for its classification. While the item has not
  * arrived it also says where it is: once hinted, "Structure Unlock: Ancient City @ Location in Slot's
- * world" (a progressive tile shows the next copy's hint, in hint order); until then, a
- * reminder that holding the tile asks for a hint.
+ * world" (a progressive tile shows one such line per hinted copy, in hint order); while a
+ * copy is neither received nor hinted, a reminder that holding the tile asks for a hint.
  *
  * <p>Hooked on the display rather than the widget so every advancement screen shows it, vanilla's
  * and the compat mods' alike. Screens read the description when they build a tile, so a hint that
- * lands while the screen is open shows the next time it is opened.
+ * lands while the screen is open rebuilds its tiles ({@code AdvancementRefresh}).
  */
 @Mixin(DisplayInfo.class)
 public abstract class DisplayInfoDescriptionMixin {
@@ -52,19 +52,22 @@ public abstract class DisplayInfoDescriptionMixin {
             cir.setReturnValue(base);
             return;
         }
-        // The next copy's hint: the copies still out, oldest hint first. A progressive tile is every
-        // copy at once, so it shows where the next one is and moves on as each arrives.
+        // One line per hinted copy still out, oldest hint first: a progressive tile is every copy at
+        // once. While a copy is neither received nor hinted, the hold reminder stays under them.
         List<HintLocationListener.Spot> spots = HintLocationListener.spots(tracker.itemId());
-        if (spots.isEmpty()) {
-            cir.setReturnValue(base.copy().append("\n").append(Component.translatable("gui.aem.hint.hold")
-                    .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC)));
-            return;
+        MutableComponent text = spots.isEmpty() ? base.copy() : Component.empty();
+        for (int i = 0; i < spots.size(); i++) {
+            HintLocationListener.Spot spot = spots.get(i);
+            text.append(i == 0 ? "" : "\n").append(Component.translatable("gui.aem.hint.spot", base,
+                    Component.literal(spot.location()).withStyle(ChatFormatting.GREEN),
+                    Component.literal(spot.player()).withStyle(ChatFormatting.YELLOW))
+                    .withStyle(ChatFormatting.WHITE)); // the joining words; each argument keeps its own colour
         }
-        HintLocationListener.Spot spot = spots.get(0);
-        cir.setReturnValue(Component.translatable("gui.aem.hint.spot", base,
-                Component.literal(spot.location()).withStyle(ChatFormatting.GREEN),
-                Component.literal(spot.player()).withStyle(ChatFormatting.YELLOW))
-                .withStyle(ChatFormatting.WHITE)); // the joining words; each argument keeps its own colour
+        if (received + spots.size() < tracker.count()) {
+            text.append("\n").append(Component.translatable("gui.aem.hint.hold")
+                    .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
+        }
+        cir.setReturnValue(text);
     }
 
     // Criteria lines shown for a tile that needs no unlock; the rest is counted on one line.

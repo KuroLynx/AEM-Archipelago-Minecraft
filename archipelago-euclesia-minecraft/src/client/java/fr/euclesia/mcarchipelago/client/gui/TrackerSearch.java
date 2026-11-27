@@ -6,6 +6,7 @@ import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.minecraft.advancements.AdvancementNode;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.advancements.AdvancementTab;
 import net.minecraft.client.gui.screens.advancements.AdvancementsScreen;
@@ -64,19 +65,24 @@ public final class TrackerSearch {
                 scrollToFirstMatch(screen);
             }
         });
-        // Vanilla draws the screen's widgets first and the advancement window over them, which hides
-        // the box: draw it again on top. (Its covered first draw costs nothing visible.)
-        ScreenEvents.afterExtract(screen).register((s, graphics, mouseX, mouseY, delta) -> {
-            if (search.visible) {
-                graphics.nextStratum();
-                search.extractRenderState(graphics, mouseX, mouseY, delta);
-            }
-        });
         ScreenEvents.remove(screen).register(s -> {
             query = "";
             box = null;
             lastTab = null;
         });
+    }
+
+    /**
+     * Vanilla draws the screen's widgets first and the advancement window over them, which hides the
+     * box: {@code AdvancementsScreenMixin} draws it again here, after the window and before the tile
+     * tooltips, which start a stratum of their own and so stay on top. (Its covered first draw costs
+     * nothing visible.)
+     */
+    public static void drawOverWindow(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+        if (box != null && box.visible) {
+            graphics.nextStratum();
+            box.extractRenderState(graphics, mouseX, mouseY, delta);
+        }
     }
 
     /**

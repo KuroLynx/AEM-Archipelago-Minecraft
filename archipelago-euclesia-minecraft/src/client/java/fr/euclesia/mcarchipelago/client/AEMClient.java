@@ -11,7 +11,6 @@ import fr.euclesia.mcarchipelago.client.gui.AEMScreenButtons;
 import fr.euclesia.mcarchipelago.client.gui.AdvancementOpener;
 import fr.euclesia.mcarchipelago.client.gui.BiomeFinderScreen;
 import fr.euclesia.mcarchipelago.client.hint.HintAlerts;
-import fr.euclesia.mcarchipelago.client.hint.HintHoldTracker;
 import fr.euclesia.mcarchipelago.client.logic.DataLogicProvider;
 import fr.euclesia.mcarchipelago.client.net.APStateSyncClient;
 import fr.euclesia.mcarchipelago.client.net.BiomeFinderClient;
@@ -83,7 +82,6 @@ public class AEMClient implements ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			WorldLoadResume.runPending();
 			HeadlessWorldDump.clientTick(client);
-			HintHoldTracker.clientTick();
 			HintAlerts.clientTick(client);
 			AEMToastHud.tick();
 			AdvancementOpener.clientTick();

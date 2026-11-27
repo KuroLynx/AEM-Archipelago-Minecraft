@@ -1,6 +1,7 @@
 package fr.euclesia.mcarchipelago.client.mixin;
 
 import fr.euclesia.mcarchipelago.client.gui.AdvancementOpener;
+import fr.euclesia.mcarchipelago.client.gui.AdvancementRefresh;
 import fr.euclesia.mcarchipelago.client.render.AdvancementRenderHooks;
 import fr.euclesia.mcarchipelago.client.render.ArchipelagoTabIcon;
 import fr.euclesia.mcarchipelago.client.render.TrackerGrid;
@@ -168,9 +169,24 @@ public abstract class AdvancementTabMixin implements fr.euclesia.mcarchipelago.c
         }
     }
 
-    /** A grid opens at its top, centred across; vanilla would centre a tall tab on its middle. */
+    /**
+     * A tab rebuilt by {@link AdvancementRefresh} keeps the view its predecessor had. Otherwise a grid
+     * opens at its top, centred across; vanilla would centre a tall tab on its middle.
+     */
     @Inject(method = "extractContents(Lnet/minecraft/client/gui/GuiGraphicsExtractor;II)V", at = @At("HEAD"))
     private void archipelago_euclesia$gridScroll(GuiGraphicsExtractor graphics, int x, int y, CallbackInfo ci) {
+        //? if >=26.3 {
+        /*Identifier rootId = getRootAdvancement().id();
+        *///?} else {
+        Identifier rootId = getRootNode().holder().id();
+        //?}
+        double[] view = AdvancementRefresh.take(rootId);
+        if (view != null) {
+            scrollX = view[0];
+            scrollY = view[1];
+            centered = true;
+        }
+        AdvancementRefresh.drawn(rootId, scrollX, scrollY);
         if (archipelago_euclesia$headers != null && !centered) {
             scrollX = (234 - TrackerGrid.WIDTH) / 2.0;  // 234 x 113: vanilla's content area
             scrollY = 0;

@@ -1,6 +1,7 @@
 package fr.euclesia.mcarchipelago.client.compat.advancementsreloaded;
 
 import fr.euclesia.mcarchipelago.client.gui.AdvancementOpener;
+import fr.euclesia.mcarchipelago.client.gui.AdvancementRefresh;
 import fr.euclesia.mcarchipelago.client.render.AdvancementRenderHooks;
 import fr.euclesia.mcarchipelago.client.render.TrackerGrid;
 import net.minecraft.advancements.AdvancementHolder;
@@ -142,9 +143,19 @@ public abstract class AdvReloadedTabMixin {
         }
     }
 
-    /** A grid opens at its top (this mod's top pan limit), centred across. */
+    /**
+     * A tab rebuilt by {@link AdvancementRefresh} keeps the view its predecessor had. Otherwise a grid
+     * opens at its top (this mod's top pan limit), centred across.
+     */
     @Inject(method = "render(Lnet/minecraft/client/gui/GuiGraphicsExtractor;II)V", at = @At("HEAD"))
     private void archipelago_euclesia$gridScroll(GuiGraphicsExtractor graphics, int x, int y, CallbackInfo ci) {
+        double[] view = AdvancementRefresh.take(root.holder().id());
+        if (view != null) {
+            originX = view[0];
+            originY = view[1];
+            initialized = true;
+        }
+        AdvancementRefresh.drawn(root.holder().id(), originX, originY);
         if (archipelago_euclesia$headers != null && !initialized) {
             originX = (getWidth() - TrackerGrid.WIDTH) / 2.0;
             originY = 16;

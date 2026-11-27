@@ -173,7 +173,12 @@ public abstract class AdvReloadedWidgetMixin {
                                                CallbackInfo ci) {
         archipelago_euclesia$boxRight = 0;
         archipelago_euclesia$tileTop = originY + y;
-        archipelago_euclesia$window = DescriptionScroll.window(this, description);
+        // This mod puts the description below the tile while it ends above the tab's bottom (113),
+        // else above it (box top = tile top - 6 - 9 per line), with nothing keeping it on screen. The
+        // window is as many lines as fit on the roomier side, so its own choice lands there.
+        int below = Math.floorDiv(80 - archipelago_euclesia$tileTop, 9);
+        int above = Math.floorDiv(tabScreenY + archipelago_euclesia$tileTop - 6, 9);
+        archipelago_euclesia$window = DescriptionScroll.window(this, description, Math.max(below, above));
     }
 
     // ---- long descriptions: widen to the longest line, scroll inside the box (DescriptionScroll) ----
