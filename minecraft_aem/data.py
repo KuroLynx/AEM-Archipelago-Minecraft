@@ -25,6 +25,7 @@ from .content.registry import (  # noqa: F401
     BASE_ID_ITEMS,
     BASE_ID_LOC_ADVANCEMENT,
     BASE_ID_LOC_BACAP,
+    BASE_ID_LOC_BACAP_RENAMED,
     BASE_ID_LOC_BOSS_KILL,
     BASE_ID_LOC_MOB_KILL,
     BASE_ID_LOC_STRUCTURE,
@@ -49,6 +50,7 @@ from .content.registry import (  # noqa: F401
     load_manifest_advancements,
     load_manifest_challenge,
     load_manifest_tabs,
+    load_manifest_titles,
     load_manifest_removed,
     load_pack,
     load_structures,
@@ -282,6 +284,17 @@ class MinecraftContent:
             # `task` entries stay.
             skip_frame_tabs={"bacap": frozenset({"goal", "challenge"})}) if self.BACAP_PACK else {}
 
+        # Vanilla advancements BACAP rewrites under another title ("Over-Overkill" -> "Meteor
+        # Strike"). Each gets a twin location named after the BACAP title, same game_id, own id. With
+        # blazeandcave on it replaces the vanilla location, so the check matches the in-game tile.
+        bacap_titles = load_manifest_titles(self.BACAP_PACK) if self.BACAP_PACK else {}
+        vanilla_names = {loc.game_id: name for name, loc in self.LOCATIONS_ADVANCEMENT.items()}
+        renamed = frozenset(gid for gid, title in bacap_titles.items()
+                            if title and gid in vanilla_names and f"{ADVANCEMENT_PREFIX}{title}" != vanilla_names[gid])
+        self.LOCATIONS_BACAP_RENAMED: dict[str, MCLocationData] = load_manifest_advancements(
+            self.BACAP_PACK, BASE_ID_LOC_BACAP_RENAMED, reserved=reserved | frozenset(self.LOCATIONS_BACAP),
+            collision_suffix=" (BACAP)", skip_game_ids=frozenset(bacap_titles) - renamed) if renamed else {}
+
     def _finish(self) -> None:
         """Every table derived from the (union-id) records."""
         mobs = self.MOBS_ALL
@@ -365,7 +378,8 @@ class MinecraftContent:
             **self.LOCATIONS_BOSS_KILL,
         }
         # The vanilla+BACAP union the trigger compiler walks (parent-chain lookup).
-        self.ADVANCEMENT_LOCATIONS: dict[str, MCLocationData] = {**self.LOCATIONS_ADVANCEMENT, **self.LOCATIONS_BACAP}
+        self.ADVANCEMENT_LOCATIONS: dict[str, MCLocationData] = {
+            **self.LOCATIONS_ADVANCEMENT, **self.LOCATIONS_BACAP, **self.LOCATIONS_BACAP_RENAMED}
 
         # Vanilla advancement locations BACAP *rewrites* (its `minecraft:` files reuse them). BACAP can
         # give the advancement a different frame than vanilla, promoting a goal/task to a challenge or
@@ -432,10 +446,19 @@ def _build_all() -> dict[str, MinecraftContent]:
     versions = minecraft_versions()
     contents = {version: MinecraftContent(version) for version in versions}
     ordered = [contents[version] for version in versions]
-    for attribute in ("MOBS_ALL", "STRUCTURES", "LOCATIONS_ADVANCEMENT", "LOCATIONS_BACAP"):
+    for attribute in ("MOBS_ALL", "STRUCTURES", "LOCATIONS_ADVANCEMENT", "LOCATIONS_BACAP",
+                      "LOCATIONS_BACAP_RENAMED"):
         ids = _canonical_ids([{key: record.id for key, record in getattr(c, attribute).items()} for c in ordered])
         for content in ordered:
             setattr(content, attribute, _remap(getattr(content, attribute), ids))
+    # A BACAP title can be another version's vanilla title for the same advancement (26.3's BACAP
+    # "Isn't It Iron Pick" is 26.1.2's vanilla title): one location, so the twin takes the vanilla id.
+    vanilla = {name: record for content in ordered for name, record in content.LOCATIONS_ADVANCEMENT.items()}
+    for content in ordered:
+        content.LOCATIONS_BACAP_RENAMED = {
+            name: dataclasses.replace(record, id=vanilla[name].id)
+            if name in vanilla and vanilla[name].game_id == record.game_id else record
+            for name, record in content.LOCATIONS_BACAP_RENAMED.items()}
     for content in ordered:
         content._finish()
     return contents
@@ -469,7 +492,8 @@ def _union(table: str) -> dict:
 ALL_VERSIONS_MOBS: dict[str, MCMobData] = _union("MOBS_ALL")
 ALL_VERSIONS_BOSSES: dict[str, MCMobData] = _union("MOBS_BOSS")
 ALL_VERSIONS_STRUCTURES: dict[str, MCStructureData] = _union("STRUCTURES")
-ALL_VERSIONS_ADVANCEMENTS: dict[str, MCLocationData] = _union("ADVANCEMENT_LOCATIONS")
+# The BACAP-titled twins are left out: they replace a vanilla location, they never add a check.
+ALL_VERSIONS_ADVANCEMENTS: dict[str, MCLocationData] = {**_union("LOCATIONS_ADVANCEMENT"), **_union("LOCATIONS_BACAP")}
 
 ITEM_NAME_TO_ID: dict[str, int] = {
     **{name: data.id for (name, data) in ITEMS.items()},
@@ -494,7 +518,7 @@ for _label, _gids in ALL_VERSIONS_STRUCTURE_GROUPS.items():
 # the vanilla locations).
 LOCATION_NAME_TO_ID: dict[str, int] = {}
 for _version in MINECRAFT_VERSIONS:
-    for _table in ("ALL_LOCATIONS", "LOCATIONS_BACAP"):
+    for _table in ("ALL_LOCATIONS", "LOCATIONS_BACAP", "LOCATIONS_BACAP_RENAMED"):
         for _name, _location in getattr(_CONTENT[_version], _table).items():
             _known = LOCATION_NAME_TO_ID.setdefault(_name, _location.id)
             if _known != _location.id:

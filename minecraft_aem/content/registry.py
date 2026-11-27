@@ -38,6 +38,8 @@ BASE_ID_LOC_ADVANCEMENT = 0xEC1000
 BASE_ID_LOC_BOSS_KILL   = 0xEC1100
 BASE_ID_LOC_MOB_KILL    = 0xEC1200
 BASE_ID_LOC_STRUCTURE   = 0xEC1300
+# Vanilla advancements BACAP rewrites under another title: their BACAP-titled twin locations.
+BASE_ID_LOC_BACAP_RENAMED = 0xEC1400
 BASE_ID_LOC_BACAP       = 0xEC2000  # datapack advancement locations (manifest-only packs)
 # Knowledge items live in their own block (knowledges.csv), not in items.csv's: there is one row per
 # gate and the station/container rows are appended as packs are dumped, so a shared block would shift
@@ -579,6 +581,13 @@ def load_manifest_challenge(pack_name: str) -> dict[str, bool]:
         manifest = json.load(handle)
     return {advancement_id: entry.get("frame") == "challenge"
             for advancement_id, entry in manifest.items()}
+
+
+def load_manifest_titles(pack_name: str) -> dict[str, str | None]:
+    """``{advancement_id: display title}`` for every advancement in the pack's manifest."""
+    with _pack_dir(pack_name).joinpath("manifest.json").open(encoding="utf-8") as handle:
+        manifest = json.load(handle)
+    return {advancement_id: entry.get("title") for advancement_id, entry in manifest.items()}
 
 
 def load_manifest_tabs(pack_name: str) -> dict[str, str]:
