@@ -37,6 +37,9 @@ public final class DataLogicProvider implements LogicProvider {
     private LogicEvaluation evaluation;   // memoized reachability pass
     private int evaluationVersion = -1;   // APItemRegistry version the pass was built for
     private int evaluationChecked = -1;   // APLocationRegistry checked version the pass was built for
+    private LogicEvaluation earnedEvaluation; // pass seeded only with earned checks (logicBehindCollected)
+    private int earnedVersion = -1;
+    private int earnedChecked = -1;
 
     @Override
     public LogicState stateFor(Identifier advancementId) {
@@ -100,7 +103,7 @@ public final class DataLogicProvider implements LogicProvider {
             return isEarned(advancementId) ? LogicState.CHECKED : LogicState.COLLECTED;
         }
 
-        return stateFrom(currentEvaluation(client, graph), locationName);
+        return stateFrom(currentEvaluation(client, graph, ignoreChecks), locationName);
     }
 
     @Override
@@ -238,7 +241,7 @@ public final class DataLogicProvider implements LogicProvider {
         if (graph == null) {
             return LogicState.UNKNOWN;
         }
-        LogicEvaluation evaluation = currentEvaluation(client, graph);
+        LogicEvaluation evaluation = currentEvaluation(client, graph, ignoreChecks);
         APLocationRegistry locations = client.registries().apLocations();
         int reachable = 0;
         int reached = 0;
@@ -275,7 +278,7 @@ public final class DataLogicProvider implements LogicProvider {
             return LogicState.UNKNOWN;
         }
         JsonArray bossList = slotData.getAsJsonArray("boss_list");
-        LogicEvaluation evaluation = currentEvaluation(client, graph);
+        LogicEvaluation evaluation = currentEvaluation(client, graph, ignoreChecks);
         APLocationRegistry locations = client.registries().apLocations();
         int reachable = 0;
         int reached = 0;
@@ -316,6 +319,7 @@ public final class DataLogicProvider implements LogicProvider {
             parsedFrom = null;
             graph = null;
             evaluation = null;
+            earnedEvaluation = null;
             return null;
         }
         JsonObject logicObject = logic.getAsJsonObject();
@@ -328,8 +332,33 @@ public final class DataLogicProvider implements LogicProvider {
             }
             parsedFrom = logicObject;
             evaluation = null;
+            earnedEvaluation = null;
         }
         return graph;
+    }
+
+    /**
+     * {@code earnedOnly}: a second pass whose seed holds only checks this client earned, so a
+     * release or collect (which checks everything) does not make every location read reachable.
+     * A check with no advancement behind it (a kill or boss location) counts as earned.
+     */
+    private LogicEvaluation currentEvaluation(ArchipelagoClient client, LogicGraph graph, boolean earnedOnly) {
+        if (!earnedOnly) {
+            return currentEvaluation(client, graph);
+        }
+        APItemRegistry items = client.registries().apItems();
+        APLocationRegistry locations = client.registries().apLocations();
+        int version = items.receivedVersion();
+        int checked = locations.checkedVersion();
+        if (earnedEvaluation == null || version != earnedVersion || checked != earnedChecked) {
+            earnedEvaluation = graph.newEvaluation(items::receivedCount,
+                    name -> locations.idForName(name).filter(locations::isChecked)
+                            .map(id -> locations.gameIdForId(id).map(DataLogicProvider::isEarned).orElse(true))
+                            .orElse(false));
+            earnedVersion = version;
+            earnedChecked = checked;
+        }
+        return earnedEvaluation;
     }
 
     private LogicEvaluation currentEvaluation(ArchipelagoClient client, LogicGraph graph) {
