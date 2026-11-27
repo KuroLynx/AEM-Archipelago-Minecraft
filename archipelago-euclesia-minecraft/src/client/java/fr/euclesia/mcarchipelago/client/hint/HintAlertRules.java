@@ -15,8 +15,8 @@ import java.util.function.ToIntFunction;
  *
  * <p>A location alerts once, when all of these hold: the player's {@link Mode} lets its hint through,
  * it is not checked, its logic state is {@link LogicState#IN_LOGIC} (glitchable, unknown and the rest
- * wait), and it has not alerted this session. Nothing alerts until {@code ready}: the server's hints
- * have arrived, so nothing alerts on stale ones.
+ * wait), and it has not alerted before. Nothing alerts until the alerted set is {@code ready}: that
+ * set comes from the server, and alerting before it arrives would repeat every alert already shown.
  *
  * <p>The receiver's AP hint status overrides the classification: priority always alerts (unless the
  * mode is {@link Mode#OFF}), avoid and no-priority never do, unspecified follows the mode.
@@ -68,7 +68,7 @@ public final class HintAlertRules {
      * @param status   a hint's AP status
      * @param checked  whether a location is checked
      * @param state    a location's logic state ({@link LogicState#UNKNOWN} when it cannot be told)
-     * @param alerted  whether a location has alerted this session
+     * @param alerted  whether a location has alerted before
      */
     public static <H> List<Long> due(Mode mode, boolean ready, Map<Long, H> hints, ToIntFunction<H> flags,
                                      ToIntFunction<H> status, LongPredicate checked,

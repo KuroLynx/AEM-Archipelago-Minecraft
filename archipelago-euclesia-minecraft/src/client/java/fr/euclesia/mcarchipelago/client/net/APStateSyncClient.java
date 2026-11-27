@@ -115,10 +115,10 @@ public final class APStateSyncClient {
 
         // Where this slot's hinted items are, for the unlock tiles' descriptions, and what is hinted
         // on our own locations. In singleplayer the server already filled these same maps, so setting
-        // them again changes nothing. Alerts wait for this first, so they never run on stale hints.
+        // them again changes nothing. The alerted set first, so a reader polling hintsVersion sees it.
         ClientPlayNetworking.registerGlobalReceiver(HintLocationsPayload.TYPE,
                 (payload, context) -> context.client().execute(() -> {
-                    HintAlertClient.hintsArrived();
+                    HintAlertClient.set(payload.alerted());
                     HintLocationListener.set(payload.spots());
                     HintLocationListener.setOwnHints(payload.ownHints());
                     HintHoldTracker.onHintsArrived();

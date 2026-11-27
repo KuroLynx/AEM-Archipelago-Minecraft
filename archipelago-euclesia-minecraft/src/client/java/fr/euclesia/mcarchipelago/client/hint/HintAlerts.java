@@ -31,12 +31,12 @@ import java.util.Optional;
 /**
  * Tells the player when a hinted location of theirs comes into logic: a toast with the toast sound
  * ({@link AEMToastHud}) and a chat line that opens the advancement screen on that tile when clicked.
- * Each location alerts once per session, so every join alerts again: shown ids go to
- * {@link HintAlertClient}, which forgets them on disconnect.
+ * Each location alerts once per player, across relogs: shown ids go to {@link HintAlertClient},
+ * which tells the server to keep them.
  *
  * <p>Polled from the client tick, and only re-run when something that can change the answer did:
  * an item arrived ({@code receivedVersion}), a check was made ({@code checkedVersion}), the hint list
- * was replaced ({@code hintsVersion}), the server's hints arrived, or the setting changed. Which
+ * was replaced ({@code hintsVersion}), the alerted set arrived, or the setting changed. Which
  * locations are due is {@link HintAlertRules#due}; this class only feeds it and shows the result.
  */
 public final class HintAlerts {

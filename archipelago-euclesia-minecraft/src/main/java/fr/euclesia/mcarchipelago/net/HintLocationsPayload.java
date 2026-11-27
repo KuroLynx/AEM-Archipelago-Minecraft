@@ -14,11 +14,12 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * This slot's unfound hints, item id → where each copy is, names already resolved; and the hints on
- * this slot's own locations, location id → what waits there. The full lists every time, on join and whenever the hint list
+ * This slot's unfound hints, item id → where each copy is, names already resolved; the hints on this
+ * slot's own locations, location id → what waits there; and the location ids the receiving player
+ * has already been alerted about. The full lists every time, on join and whenever the hint list
  * changes; see {@code HintLocationListener}.
  */
-public record HintLocationsPayload(Map<Long, List<Spot>> spots, Map<Long, OwnHint> ownHints)
+public record HintLocationsPayload(Map<Long, List<Spot>> spots, Map<Long, OwnHint> ownHints, List<Long> alerted)
         implements CustomPacketPayload {
     public static final Identifier ID = Identifier.fromNamespaceAndPath(AEM.MOD_ID, "hint_locations");
     public static final CustomPacketPayload.Type<HintLocationsPayload> TYPE =
@@ -45,6 +46,8 @@ public record HintLocationsPayload(Map<Long, List<Spot>> spots, Map<Long, OwnHin
             buf.writeUtf(hint.item());
             buf.writeUtf(hint.receiver());
         });
+        buf.writeVarInt(payload.alerted().size());
+        payload.alerted().forEach(buf::writeLong);
     }
 
     private static HintLocationsPayload read(RegistryFriendlyByteBuf buf) {
@@ -64,7 +67,12 @@ public record HintLocationsPayload(Map<Long, List<Spot>> spots, Map<Long, OwnHin
         for (int i = 0; i < locations; i++) {
             ownHints.put(buf.readLong(), new OwnHint(buf.readVarInt(), buf.readVarInt(), buf.readUtf(), buf.readUtf()));
         }
-        return new HintLocationsPayload(spots, ownHints);
+        int alertedCount = buf.readVarInt();
+        List<Long> alerted = new ArrayList<>(alertedCount);
+        for (int i = 0; i < alertedCount; i++) {
+            alerted.add(buf.readLong());
+        }
+        return new HintLocationsPayload(spots, ownHints, alerted);
     }
 
     @Override
