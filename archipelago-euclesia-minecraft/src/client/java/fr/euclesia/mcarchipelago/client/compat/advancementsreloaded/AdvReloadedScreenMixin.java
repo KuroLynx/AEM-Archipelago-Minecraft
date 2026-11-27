@@ -1,6 +1,7 @@
 package fr.euclesia.mcarchipelago.client.compat.advancementsreloaded;
 
 import fr.euclesia.mcarchipelago.AEM;
+import fr.euclesia.mcarchipelago.client.gui.DescriptionScroll;
 import fr.euclesia.mcarchipelago.client.hint.HintHoldTracker;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import org.spongepowered.asm.mixin.Mixin;
@@ -9,12 +10,13 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Drives {@link HintHoldTracker} once per frame inside the Advancements
+ * Drives {@link HintHoldTracker} and {@link DescriptionScroll} once per frame inside the Advancements
  * Reloaded screen, and puts the Archipelago tabs first: the equivalents of the vanilla
  * {@code AdvancementsScreenMixin}. Only active while Advancements Reloaded is loaded (see
  * {@link AdvReloadedMixinPlugin}).
@@ -31,6 +33,21 @@ public abstract class AdvReloadedScreenMixin {
     private void archipelago_euclesia$tickHint(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta,
                                                CallbackInfo ci) {
         HintHoldTracker.tick();
+    }
+
+    @Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V", at = @At("HEAD"))
+    private void archipelago_euclesia$scrollFrame(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta,
+                                                  CallbackInfo ci) {
+        DescriptionScroll.frameStart();
+    }
+
+    /** The wheel scrolls a hovered tile's long description before it pans the tree. */
+    @Inject(method = "mouseScrolled(DDDD)Z", at = @At("HEAD"), cancellable = true)
+    private void archipelago_euclesia$scrollDescription(double mouseX, double mouseY, double scrollX, double scrollY,
+                                                        CallbackInfoReturnable<Boolean> cir) {
+        if (DescriptionScroll.scroll(scrollY)) {
+            cir.setReturnValue(true);
+        }
     }
 
     // ---- Archipelago tabs first ----

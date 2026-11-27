@@ -5,22 +5,38 @@ package fr.euclesia.mcarchipelago.client.compat.advancementsreloaded;
 *///?} else {
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 //?}
+import fr.euclesia.mcarchipelago.client.gui.DescriptionScroll;
 import fr.euclesia.mcarchipelago.client.hint.HintHoldTracker;
 import fr.euclesia.mcarchipelago.client.render.AdvancementRenderHooks;
 import fr.euclesia.mcarchipelago.client.render.HintBadge;
 import fr.euclesia.mcarchipelago.client.render.TrackerGrid;
 import fr.euclesia.mcarchipelago.client.utils.MixinTargets;
 import net.minecraft.advancements.AdvancementNode;
+import net.minecraft.advancements.DisplayInfo;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.StringSplitter;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FormattedText;
+import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
+import org.objectweb.asm.Opcodes;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Mutable;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Coerce;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import java.util.List;
 
 /**
  * The Advancements Reloaded ({@code codes.atomys.advr}) equivalent of the vanilla
@@ -77,12 +93,18 @@ public abstract class AdvReloadedWidgetMixin {
         AdvancementRenderHooks.drawHintBadge(graphics, advancement == null ? null : advancement.holder().id(), x, y);
     }
 
-    /** No tile tooltip while the cursor is on a hint badge: the badge shows its own (see {@code HintBadge}). */
+    /**
+     * No tile tooltip while the cursor is on a hint badge: the badge shows its own (see {@code HintBadge}).
+     * The tile is still hovered, so report it here: the box redirect below, the usual report, never runs then.
+     */
     @Inject(method = "drawTooltip(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIFII)V", at = @At("HEAD"),
             cancellable = true)
     private void archipelago_euclesia$yieldToBadge(GuiGraphicsExtractor graphics, int originX, int originY,
                                                   float alpha, int tabScreenX, int tabScreenY, CallbackInfo ci) {
         if (HintBadge.hovered()) {
+            if (advancement != null) {
+                HintHoldTracker.reportHover(advancement.holder().id());
+            }
             ci.cancel();
         }
     }
@@ -150,6 +172,98 @@ public abstract class AdvReloadedWidgetMixin {
                                                float alpha, int tabScreenX, int tabScreenY,
                                                CallbackInfo ci) {
         archipelago_euclesia$boxRight = 0;
+        archipelago_euclesia$tileTop = originY + y;
+        archipelago_euclesia$window = DescriptionScroll.window(this, description);
+    }
+
+    // ---- long descriptions: widen to the longest line, scroll inside the box (DescriptionScroll) ----
+
+    @Shadow
+    @Final
+    private List<FormattedCharSequence> description;
+    @Shadow
+    @Final
+    @Mutable
+    private int width;
+    @Shadow
+    @Final
+    private int y;
+    @Unique
+    private List<FormattedCharSequence> archipelago_euclesia$window;
+    @Unique
+    private int archipelago_euclesia$tileTop;
+
+    // Widest the box grows to fit a description line; longer lines still wrap. Same as vanilla.
+    @Unique
+    private static final int ARCHIPELAGO_EUCLESIA$MAX_LINE_WIDTH = 240;
+    @Unique
+    private static final Identifier ARCHIPELAGO_EUCLESIA$TITLE_BOX =
+            Identifier.withDefaultNamespace("advancements/title_box");
+
+    /**
+     * A description with line breaks of its own (the logic route, a hint) widens the box to its
+     * longest line, as the vanilla {@code AdvancementWidgetMixin} fitLines does; this mod's own wrap
+     * then keeps those lines. A plain description is wrapped as this mod does.
+     */
+    @ModifyArg(method = "<init>", at = @At(value = "INVOKE",
+            target = "Lcodes/atomys/advr/screens/AdvancementReloadedWidget;wrapDescription(Lnet/minecraft/network/chat/Component;I)Ljava/util/List;"),
+            index = 1)
+    private int archipelago_euclesia$fitWidth(Component text, int width) {
+        if (text.getString().indexOf('\n') < 0) {
+            return width;
+        }
+        StringSplitter splitter = Minecraft.getInstance().font.getSplitter();
+        float widest = 0;
+        for (FormattedText line : splitter.splitLines(text, Integer.MAX_VALUE, Style.EMPTY)) {
+            widest = Math.max(widest, splitter.stringWidth(line));
+        }
+        return Math.max(width, Math.min(Mth.ceil(widest), ARCHIPELAGO_EUCLESIA$MAX_LINE_WIDTH));
+    }
+
+    /** Room for the scroll bar when the description will scroll, so it never sits on the text. */
+    @Inject(method = "<init>", at = @At("RETURN"))
+    private void archipelago_euclesia$scrollRoom(CallbackInfo ci) {
+        if (description.size() > DescriptionScroll.VISIBLE_LINES) {
+            width += 4;
+        }
+    }
+
+    /** Every read of the description in the tooltip (box height, placement, the text) sees the window. */
+    @Redirect(method = "drawTooltip(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIFII)V",
+            at = @At(value = "FIELD", opcode = Opcodes.GETFIELD,
+                    target = "Lcodes/atomys/advr/screens/AdvancementReloadedWidget;description:Ljava/util/List;"))
+    private List<FormattedCharSequence> archipelago_euclesia$windowed(@Coerce Object widget) {
+        return archipelago_euclesia$window != null ? archipelago_euclesia$window : description;
+    }
+
+    /**
+     * The scroll bar on the description box's right edge, drawn with the box (nothing else covers that
+     * edge). The box sits below the tile, lines from 26 px down, or above it, lines from 7 px into it.
+     * The tile frame takes this same overload, so the sprite says which blit is the box.
+     */
+    @Redirect(method = "drawTooltip(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIFII)V",
+            at = @At(value = "INVOKE", target = MixinTargets.BLIT_SPRITE_BOX))
+    private void archipelago_euclesia$scrollBar(GuiGraphicsExtractor graphics, RenderPipeline pipeline,
+                                                Identifier sprite, int x, int y, int width, int height) {
+        graphics.blitSprite(pipeline, sprite, x, y, width, height);
+        if (ARCHIPELAGO_EUCLESIA$TITLE_BOX.equals(sprite)) {
+            DescriptionScroll.drawBar(graphics, x + width, y == archipelago_euclesia$tileTop ? y + 26 : y + 7);
+        }
+    }
+
+    /**
+     * Hidden advancements behave like visible ones, as in the vanilla {@code AdvancementWidgetMixin}
+     * alwaysShowHidden: {@code renderWidgets} draws them, and {@code shouldRender} (which gates the
+     * tooltip and the click) lets them be hovered.
+     */
+    @Redirect(
+            method = {
+                    "renderWidgets(Lnet/minecraft/client/gui/GuiGraphicsExtractor;II)V",
+                    "shouldRender(IIII)Z"
+            },
+            at = @At(value = "INVOKE", target = MixinTargets.DISPLAY_IS_HIDDEN))
+    private boolean archipelago_euclesia$alwaysShowHidden(DisplayInfo display) {
+        return !AdvancementRenderHooks.forceVisible();
     }
 
     /** No connector lines on a tracker grid tab (see {@code AdvReloadedTabMixin}). */
