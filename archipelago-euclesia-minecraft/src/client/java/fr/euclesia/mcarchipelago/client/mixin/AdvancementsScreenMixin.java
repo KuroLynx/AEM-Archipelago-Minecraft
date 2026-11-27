@@ -51,6 +51,19 @@ public abstract class AdvancementsScreenMixin {
         DescriptionScroll.frameStart();
     }
 
+    /** The tracker search box, over the window and under the tile tooltips (TrackerSearch#drawOverWindow). */
+    //? if >=26.2 {
+    /*@Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/gui/screens/advancements/AdvancementsScreen;extractTooltips(Lnet/minecraft/client/gui/GuiGraphicsExtractor;II)V"))
+    *///?} else {
+    @Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/gui/screens/advancements/AdvancementsScreen;extractTooltips(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIII)V"))
+    //?}
+    private void archipelago_euclesia$searchBox(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
+                                                float partialTick, CallbackInfo ci) {
+        TrackerSearch.drawOverWindow(graphics, mouseX, mouseY, partialTick);
+    }
+
     /** The wheel scrolls a hovered tile's long description before it scrolls the tab. */
     @Inject(method = "mouseScrolled(DDDD)Z", at = @At("HEAD"), cancellable = true)
     private void archipelago_euclesia$scrollDescription(double mouseX, double mouseY, double scrollX, double scrollY,
