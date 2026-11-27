@@ -13,7 +13,7 @@ import net.minecraft.world.item.ItemStack;
  * and the detail line under it, trimmed to fit.
  *
  * @param rgb  the classification colour, 0xRRGGBB
- * @param line "&lt;advancement&gt;: &lt;item&gt; for &lt;receiver&gt;"
+ * @param line the advancement's title
  */
 public record HintToast(ItemStack icon, int rgb, Component line) {
     public static final int WIDTH = 160;

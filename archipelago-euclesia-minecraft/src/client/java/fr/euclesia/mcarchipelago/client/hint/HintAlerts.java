@@ -123,8 +123,7 @@ public final class HintAlerts {
         ItemStack icon = display != null ? icon(display) : new ItemStack(Items.PAPER);
 
         Component item = Component.literal(hint.item()).withStyle(color);
-        AEMToastHud.push(new HintToast(icon, LogicColors.rgb(color),
-                Component.translatable("toast.aem.hint.line", title, item, hint.receiver())));
+        AEMToastHud.push(new HintToast(icon, LogicColors.rgb(color), title));
         client.player.sendSystemMessage(Component.translatable("message.aem.hint.available",
                         title, item, hint.receiver())
                 .withStyle(style -> style.withClickEvent(new ClickEvent.RunCommand(AdvancementOpener.command(advancement)))));

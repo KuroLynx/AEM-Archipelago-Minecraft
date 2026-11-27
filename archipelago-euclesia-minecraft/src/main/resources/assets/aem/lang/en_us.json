@@ -62,7 +62,6 @@
   "gui.aem.hint.alerts.off": "OFF",
   "gui.aem.hint.badge.for": "for %s",
   "toast.aem.hint.title": "Hinted location available",
-  "toast.aem.hint.line": "%s: %s for %s",
   "message.aem.hint.available": "[AEM] Hinted location available: %s - %s for %s",
   "message.aem.hint.open_failed": "That advancement is not in this world.",
 
