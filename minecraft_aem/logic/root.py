@@ -95,13 +95,15 @@ def build_location_rules(world, glitch: bool = False) -> dict:
     supplies = (helper.strict_only(helper.all_of(helper.has_food_supply(), helper.slot_group("carry")))
                 if world.options.exploration_logic else None)
 
+    # Curated rules are keyed by vanilla title; a BACAP-retitled location looks up its vanilla twin's.
+    vanilla_names = {d.game_id: n for n, d in content.LOCATIONS_ADVANCEMENT.items()}
     rules: dict = {}
     parent_of: dict = {}   # child location -> its manifest parent's location (_chain_parents)
     for location_name, loc_data in content.ADVANCEMENT_LOCATIONS.items():
         if location_name not in existing:
             continue
         record = manifest.get(loc_data.game_id)
-        name = location_name.removeprefix(ADVANCEMENT_PREFIX)
+        name = vanilla_names.get(loc_data.game_id, location_name).removeprefix(ADVANCEMENT_PREFIX)
         condition = compiler.compile(record, loc_data.game_id) if record is not None else None
         # Granted by the Nether-start teleport on tick one (no trip): no supplies to plan for. Read
         # off the compiled rule itself, not a fallback that replaces an uncompilable one.

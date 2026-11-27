@@ -426,7 +426,9 @@ class CriteriaCompiler:
         self._compiling: list[str] = []
         self._entity_by_path = {_path(d.game_id): n for n, d in self.content.MOBS_ALL.items()}
         self._struct_by_path = {_path(d.game_id): n for n, d in self.content.STRUCTURES.items()}
-        self._adv_loc_by_gid = {d.game_id: n for n, d in self.content.ADVANCEMENT_LOCATIONS.items()}
+        # Active names only: a BACAP-retitled advancement has two locations, one created per seed.
+        self._adv_loc_by_gid = {d.game_id: n for n, d in self.content.ADVANCEMENT_LOCATIONS.items()
+                                if active_locations is None or n in active_locations}
         tags = _tags(self.content)
         self._item_tags = tags.get("item", {})
         self._entity_tags = tags.get("entity_type", {})

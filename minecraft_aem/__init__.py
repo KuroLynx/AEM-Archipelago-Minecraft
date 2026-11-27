@@ -315,6 +315,10 @@ class MCWorld(World):
             if self.content.BACAP_REMOVED:
                 locations = {name: loc_data for name, loc_data in locations.items()
                              if loc_data.game_id not in self.content.BACAP_REMOVED}
+            # A vanilla advancement BACAP retitles is checked under its BACAP title (the in-game tile).
+            renamed = {loc_data.game_id for loc_data in self.content.LOCATIONS_BACAP_RENAMED.values()}
+            locations = {name: loc_data for name, loc_data in locations.items() if loc_data.game_id not in renamed}
+            locations.update(self.content.LOCATIONS_BACAP_RENAMED)
 
         if self.options.challenge_sanity == ChallengeSanity.option_none:
             # A reused vanilla location's challenge-ness follows the active manifest: BACAP's frame
