@@ -24,15 +24,18 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Tells the player when a hinted location of theirs comes into logic: a toast with the toast sound
  * ({@link AEMToastHud}) and a chat line that opens the advancement screen on that tile when clicked.
- * Each location alerts once per player, across relogs: shown ids go to {@link HintAlertClient},
- * which tells the server to keep them.
+ * Each location's toast shows once per player, across relogs: shown ids go to {@link HintAlertClient},
+ * which tells the server to keep them. Its chat line shows once per session, so every join lists
+ * again what is due, toast or not.
  *
  * <p>Polled from the client tick, and only re-run when something that can change the answer did:
  * an item arrived ({@code receivedVersion}), a check was made ({@code checkedVersion}), the hint list
@@ -48,6 +51,8 @@ public final class HintAlerts {
     private static int hintsVersion = -1;
     private static boolean ready;
     private static HintAlertRules.Mode mode;
+    /** Locations whose chat line showed this session; forgotten on {@link #reset}. */
+    private static final Set<Long> CHAT_SHOWN = new HashSet<>();
 
     private HintAlerts() {}
 
@@ -58,6 +63,7 @@ public final class HintAlerts {
         hintsVersion = -1;
         ready = false;
         mode = null;
+        CHAT_SHOWN.clear();
     }
 
     /** Once per client tick. */
@@ -87,7 +93,7 @@ public final class HintAlerts {
                 HintLocationListener.OwnHint::flags, HintLocationListener.OwnHint::status,
                 locations::isChecked,
                 locationId -> advancementFor(locationId).map(LogicProviders::stateFor).orElse(LogicState.UNKNOWN),
-                HintAlertClient::isAlerted);
+                CHAT_SHOWN::contains);
         if (due.isEmpty()) {
             return;
         }
@@ -99,14 +105,20 @@ public final class HintAlerts {
             if (client.player.connection.getAdvancements().get(advancement) == null) {
                 continue;
             }
-            alert(client, locationId, advancement, own.get(locationId));
-            shown.add(locationId);
+            boolean toast = !HintAlertClient.isAlerted(locationId);
+            alert(client, locationId, advancement, own.get(locationId), toast);
+            CHAT_SHOWN.add(locationId);
+            if (toast) {
+                shown.add(locationId);
+            }
         }
-        if (shown.size() < due.size()) {
+        if (due.stream().anyMatch(id -> !CHAT_SHOWN.contains(id))) {
             // ponytail: re-polls every tick while a tile is missing; hook advancement updates if that ever costs
             receivedVersion = -1;
         }
-        HintAlertClient.markAlerted(shown);
+        if (!shown.isEmpty()) {
+            HintAlertClient.markAlerted(shown);
+        }
     }
 
     /**
@@ -129,7 +141,7 @@ public final class HintAlerts {
     }
 
     private static void alert(Minecraft client, long locationId, Identifier advancement,
-                              HintLocationListener.OwnHint hint) {
+                              HintLocationListener.OwnHint hint, boolean toast) {
         ChatFormatting color = ArchipelagoChatListener.itemColor(hint.flags());
         AdvancementHolder holder = client.player.connection.getAdvancements().get(advancement);
         DisplayInfo display = holder == null ? null : holder.value().display().orElse(null);
@@ -140,7 +152,9 @@ public final class HintAlerts {
         ItemStack icon = display != null ? icon(display) : new ItemStack(Items.PAPER);
 
         Component item = Component.literal(hint.item()).withStyle(color);
-        AEMToastHud.push(new HintToast(advancement, icon, LogicColors.rgb(color), title));
+        if (toast) {
+            AEMToastHud.push(new HintToast(advancement, icon, LogicColors.rgb(color), title));
+        }
         client.player.sendSystemMessage(Component.translatable("message.aem.hint.available",
                         title, item, hint.receiver())
                 .withStyle(style -> style.withClickEvent(new ClickEvent.RunCommand(AdvancementOpener.command(advancement)))));
