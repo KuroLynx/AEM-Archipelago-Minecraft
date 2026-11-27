@@ -17,6 +17,7 @@
 		"MinecraftWorldLoadMixin",
 		"ScreenAccessor",
 		"SpriteContentsAccessor",
+		"ToastManagerAccessor",
 		"WorldListEntryMixin"
 	],
 	"injectors": {

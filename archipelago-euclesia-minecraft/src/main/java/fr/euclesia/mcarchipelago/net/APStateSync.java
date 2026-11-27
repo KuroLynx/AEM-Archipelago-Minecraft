@@ -11,6 +11,7 @@ import fr.euclesia.mcarchipelago.server.gameplay.BiomeFinderTrackerState;
 import fr.euclesia.mcarchipelago.server.gameplay.FinderTarget;
 import fr.euclesia.mcarchipelago.server.runtime.AEMServerRuntime;
 import fr.euclesia.mcarchipelago.server.runtime.APSlotGate;
+import fr.euclesia.mcarchipelago.server.session.HintAlertStore;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -63,6 +64,9 @@ public final class APStateSync {
                 .register(BiomeTrackerSyncPayload.TYPE, BiomeTrackerSyncPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(APProgressPayload.TYPE, APProgressPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(HintLocationsPayload.TYPE, HintLocationsPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(HintAlertedPayload.TYPE, HintAlertedPayload.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(HintAlertedPayload.TYPE,
+                (payload, context) -> HintAlertStore.add(context.player().getUUID(), payload.locationIds()));
         // Progress updates are coalesced onto the tick; see markProgressDirty.
         ServerTickEvents.END_SERVER_TICK.register(server -> flushProgress());
     }
@@ -122,10 +126,14 @@ public final class APStateSync {
         ServerPlayNetworking.send(player, new ChatFilterSyncPayload(enabled));
     }
 
-    /** Pushes where this slot's hinted items are to one player. Sent on join and on every hint change. */
+    /**
+     * Pushes this slot's hints, and the alerts this player has already seen, to one player. Sent on
+     * join and on every hint change.
+     */
     public static void sendHints(ServerPlayer player) {
         if (ServerPlayNetworking.canSend(player, HintLocationsPayload.TYPE)) {
-            ServerPlayNetworking.send(player, new HintLocationsPayload(HintLocationListener.all()));
+            ServerPlayNetworking.send(player, new HintLocationsPayload(HintLocationListener.all(),
+                    HintLocationListener.ownHints(), HintAlertStore.alerted(player.getUUID())));
         }
     }
 

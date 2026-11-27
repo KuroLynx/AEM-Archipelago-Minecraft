@@ -9,6 +9,7 @@ import fr.euclesia.mcarchipelago.archipelago.ArchipelagoClient;
 import fr.euclesia.mcarchipelago.protocol.APItemClassification;
 import fr.euclesia.mcarchipelago.protocol.packet.inbound.APNetworkItem;
 import fr.euclesia.mcarchipelago.registry.AEMRegistries;
+import fr.euclesia.mcarchipelago.server.ap.HintLocationListener;
 import fr.euclesia.mcarchipelago.server.connect.APWorldPaths;
 import net.minecraft.server.MinecraftServer;
 
@@ -54,6 +55,7 @@ import java.util.Map;
 public final class APSessionCache {
     private static final String SLOT_FILE = "session_slot.json";
     private static final String PROGRESS_FILE = "session_progress.json";
+    private static final String HINTS_FILE = "session_hints.json";
     private static final Gson GSON = new GsonBuilder().create();
 
     /** Bumped when either shape below changes incompatibly; an older file is ignored, not migrated. */
@@ -82,6 +84,18 @@ public final class APSessionCache {
         List<Long> missingLocations = new ArrayList<>();
         /** Arrival order matters: FillerTrapService indexes this list by its high-water mark. */
         List<Long> receivedItems = new ArrayList<>();
+    }
+
+    /**
+     * The hint lists, names already resolved, so an offline session still shows them. Written on
+     * every hint change; tagged with its slot so a world moved to another slot never restores them.
+     */
+    private static final class HintsSnapshot {
+        int format = FORMAT;
+        int team = -1;
+        int slot = -1;
+        Map<Long, List<HintLocationListener.Spot>> spots = new HashMap<>();
+        Map<Long, HintLocationListener.OwnHint> ownHints = new HashMap<>();
     }
 
     /** Tells the next server start not to retry a connection the caller has already failed. */
@@ -128,6 +142,20 @@ public final class APSessionCache {
         snapshot.missingLocations = new ArrayList<>(client.state().missingLocations());
         snapshot.receivedItems = client.registries().apItems().receivedOrder();
         write(server, PROGRESS_FILE, snapshot);
+    }
+
+    /** Writes both hint maps as they are now. Called on every hint list the room sends. */
+    public static void saveHints(MinecraftServer server) {
+        ArchipelagoClient client = AEM.ARCHIPELAGO.client();
+        if (server == null || !client.state().isConnected()) {
+            return;
+        }
+        HintsSnapshot snapshot = new HintsSnapshot();
+        snapshot.team = client.state().team();
+        snapshot.slot = client.state().slot();
+        snapshot.spots = HintLocationListener.all();
+        snapshot.ownHints = HintLocationListener.ownHints();
+        write(server, HINTS_FILE, snapshot);
     }
 
     /** Whether this world has a session cached, i.e. it has connected successfully at least once. */
@@ -200,6 +228,15 @@ public final class APSessionCache {
             });
         }
 
+        HintsSnapshot hints = read(worldRoot, HINTS_FILE, HintsSnapshot.class);
+        if (hints != null && hints.team == slotSnapshot.team && hints.slot == slotSnapshot.slot) {
+            HintLocationListener.restore(hints.team, hints.slot,
+                    hints.spots == null ? Map.of() : hints.spots,
+                    hints.ownHints == null ? Map.of() : hints.ownHints);
+        } else {
+            HintLocationListener.restore(slotSnapshot.team, slotSnapshot.slot, Map.of(), Map.of());
+        }
+
         if (!registries.apLocations().hasLocations()) {
             // A cache that carries no locations is not usable slot data — treat it as no cache at
             // all, so the caller falls back to demanding a real connection instead of opening the
@@ -247,6 +284,9 @@ public final class APSessionCache {
         }
         if (snapshot instanceof ProgressSnapshot progress) {
             return progress.format;
+        }
+        if (snapshot instanceof HintsSnapshot hints) {
+            return hints.format;
         }
         return -1;
     }

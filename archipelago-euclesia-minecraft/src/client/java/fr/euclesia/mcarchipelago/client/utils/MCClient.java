@@ -2,6 +2,7 @@ package fr.euclesia.mcarchipelago.client.utils;
 
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
+import net.minecraft.advancements.AdvancementTree;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.toasts.ToastManager;
 import net.minecraft.client.gui.screens.Screen;
@@ -34,13 +35,31 @@ public final class MCClient {
     public static void setScreen(Screen screen) { mc().gui.setScreen(screen); }
 
     public static ToastManager toastManager() { return mc().gui.toastManager(); }
+
+    // Whether the HUD is hidden (F1). 26.2 moved the flag off Options onto the Hud.
+    public static boolean hudHidden() { return mc().gui.hud.isHidden(); }
     *///?} else {
     public static Screen screen() { return mc().screen; }
 
     public static void setScreen(Screen screen) { mc().setScreen(screen); }
 
     public static ToastManager toastManager() { return mc().getToastManager(); }
+
+    // Whether the HUD is hidden (F1). 26.2 moved the flag off Options onto the Hud.
+    public static boolean hudHidden() { return mc().options.hideGui; }
     //?}
+
+    /** The client's advancement tree, or {@code null} outside a world. 26.3 renamed getTree() to tree(). */
+    public static AdvancementTree advancementTree() {
+        if (player() == null) {
+            return null;
+        }
+        //? if >=26.3 {
+        /*return player().connection.getAdvancements().tree();
+        *///?} else {
+        return player().connection.getAdvancements().getTree();
+        //?}
+    }
 
     public static Inventory inventory() {
         return player() != null ? player().getInventory() : null;

@@ -8,7 +8,9 @@ import fr.euclesia.mcarchipelago.client.dump.HeadlessWorldDump;
 import fr.euclesia.mcarchipelago.client.finder.BiomeArrowRenderer;
 import fr.euclesia.mcarchipelago.client.finder.StructureFinderBarHud;
 import fr.euclesia.mcarchipelago.client.gui.AEMScreenButtons;
+import fr.euclesia.mcarchipelago.client.gui.AdvancementOpener;
 import fr.euclesia.mcarchipelago.client.gui.BiomeFinderScreen;
+import fr.euclesia.mcarchipelago.client.hint.HintAlerts;
 import fr.euclesia.mcarchipelago.client.hint.HintHoldTracker;
 import fr.euclesia.mcarchipelago.client.logic.DataLogicProvider;
 import fr.euclesia.mcarchipelago.client.net.APStateSyncClient;
@@ -16,13 +18,17 @@ import fr.euclesia.mcarchipelago.client.net.BiomeFinderClient;
 import fr.euclesia.mcarchipelago.client.net.ChatFilterClient;
 import fr.euclesia.mcarchipelago.client.logic.LogicProviders;
 import fr.euclesia.mcarchipelago.client.render.ConnectionStatusHud;
+import fr.euclesia.mcarchipelago.client.render.HintBadge;
+import fr.euclesia.mcarchipelago.client.toast.AEMToastHud;
 import fr.euclesia.mcarchipelago.client.utils.MCClient;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import fr.euclesia.mcarchipelago.client.render.AdvancementRenderHooks;
 import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
@@ -78,6 +84,9 @@ public class AEMClient implements ClientModInitializer {
 			WorldLoadResume.runPending();
 			HeadlessWorldDump.clientTick(client);
 			HintHoldTracker.clientTick();
+			HintAlerts.clientTick(client);
+			AEMToastHud.tick();
+			AdvancementOpener.clientTick();
 			while (TOGGLE_CHAT_FILTER.consumeClick()) {
 				ChatFilterClient.requestToggle();
 			}
@@ -100,6 +109,30 @@ public class AEMClient implements ClientModInitializer {
 		HudElementRegistry.addLast(
 				Identifier.fromNamespaceAndPath(AEM.MOD_ID, "structure_finder_bar"),
 				new StructureFinderBarHud());
+
+		// Hint alerts: our own toast stack in the top-right corner, emptied with the rest of the
+		// alert state on leaving a world; and the client command their chat lines run when clicked.
+		HudElementRegistry.addLast(
+				Identifier.fromNamespaceAndPath(AEM.MOD_ID, "hint_toasts"),
+				new AEMToastHud());
+		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+			HintAlerts.reset();
+			AEMToastHud.clear();
+		});
+		AdvancementOpener.register();
+
+		// Hint badges on advancement tiles: each screen frame starts by forgetting the hovered badge and
+		// ends with its tooltip, above everything the screen drew. Every screen, so a compat mod's
+		// replacement advancement screen gets it too. The hint toasts go last, over the screen and the
+		// tooltip, as vanilla's do.
+		ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
+			ScreenEvents.beforeExtract(screen).register((s, graphics, mouseX, mouseY, tickDelta) ->
+					HintBadge.beginFrame(mouseX, mouseY));
+			ScreenEvents.afterExtract(screen).register((s, graphics, mouseX, mouseY, tickDelta) -> {
+				HintBadge.drawTooltip(graphics);
+				AEMToastHud.drawOverScreen(graphics);
+			});
+		});
 
 		// Biome Finder: arrows on the ground ahead of you, pointing at the tracked biome.
 		BiomeArrowRenderer.register();

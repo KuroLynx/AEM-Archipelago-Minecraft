@@ -5,6 +5,8 @@
 	"plugin": "fr.euclesia.mcarchipelago.client.compat.advancementsreloaded.AdvReloadedMixinPlugin",
 	"client": [
 		"AdvReloadedWidgetMixin",
+		"AdvReloadedWidgetAccessor",
+		"AdvReloadedTabMixin",
 		"AdvReloadedScreenMixin"
 	],
 	"injectors": {

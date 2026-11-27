@@ -7,6 +7,7 @@ import com.mojang.blaze3d.pipeline.RenderPipeline;
 //?}
 import fr.euclesia.mcarchipelago.client.hint.HintHoldTracker;
 import fr.euclesia.mcarchipelago.client.render.AdvancementRenderHooks;
+import fr.euclesia.mcarchipelago.client.render.HintBadge;
 import fr.euclesia.mcarchipelago.client.utils.MixinTargets;
 import net.minecraft.advancements.AdvancementNode;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -57,6 +58,31 @@ public abstract class AdvReloadedWidgetMixin {
         Identifier id = advancement == null ? null : advancement.holder().id();
         if (id == null || !AdvancementRenderHooks.tryDrawTileIcon(graphics, id, x, y)) {
             graphics.fakeItem(stack, x, y);
+        }
+        AdvancementRenderHooks.drawHintBadge(graphics, id, x, y);
+    }
+
+    /**
+     * {@code drawTooltip} draws the hovered tile again, icon last, over the badge: put it back on top.
+     * The icon is drawn there as this mod draws it, as before.
+     */
+    @Redirect(
+            method = "drawTooltip(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIFII)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;fakeItem(Lnet/minecraft/world/item/ItemStack;II)V"))
+    private void archipelago_euclesia$hoverIcon(GuiGraphicsExtractor graphics, ItemStack stack, int x, int y) {
+        graphics.fakeItem(stack, x, y);
+        AdvancementRenderHooks.drawHintBadge(graphics, advancement == null ? null : advancement.holder().id(), x, y);
+    }
+
+    /** No tile tooltip while the cursor is on a hint badge: the badge shows its own (see {@code HintBadge}). */
+    @Inject(method = "drawTooltip(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIFII)V", at = @At("HEAD"),
+            cancellable = true)
+    private void archipelago_euclesia$yieldToBadge(GuiGraphicsExtractor graphics, int originX, int originY,
+                                                  float alpha, int tabScreenX, int tabScreenY, CallbackInfo ci) {
+        if (HintBadge.hovered()) {
+            ci.cancel();
         }
     }
 

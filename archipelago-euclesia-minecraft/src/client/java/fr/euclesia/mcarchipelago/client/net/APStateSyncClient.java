@@ -113,17 +113,21 @@ public final class APStateSyncClient {
                     }
                 }));
 
-        // Where this slot's hinted items are, for the unlock tiles' descriptions. In singleplayer the
-        // server already filled this same map, so setting it again changes nothing.
+        // Where this slot's hinted items are, for the unlock tiles' descriptions, and what is hinted
+        // on our own locations. In singleplayer the server already filled these same maps, so setting
+        // them again changes nothing. The alerted set first, so a reader polling hintsVersion sees it.
         ClientPlayNetworking.registerGlobalReceiver(HintLocationsPayload.TYPE,
                 (payload, context) -> context.client().execute(() -> {
+                    HintAlertClient.set(payload.alerted());
                     HintLocationListener.set(payload.spots());
+                    HintLocationListener.setOwnHints(payload.ownHints());
                     HintHoldTracker.onHintsArrived();
                 }));
 
         // Leaving a server (or an integrated world) drops the mirror. In singleplayer this instance
         // is the REAL session, so only clear what we ourselves populated.
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            HintAlertClient.reset(); // client-only state, never the real session's
             if (mirrored) {
                 clear();
             }
@@ -219,6 +223,7 @@ public final class APStateSyncClient {
         lastKnownChatFilter = null;
         BiomeFinderTrackerState.get().clear();
         HintLocationListener.set(Map.of());
+        HintLocationListener.setOwnHints(Map.of());
         mirrored = false;
         AEMDebug.log("apStateSync cleared (left the server)");
     }
