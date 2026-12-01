@@ -277,10 +277,10 @@ def parse_mixin(path: str, constants: dict) -> dict | None:
         # because silently skipping it is how a broken target would get an OK.
         for bad in re.finditer(r"(method|target)\s*=\s*([A-Za-z_][\w.]*)", body):
             checks.append(("unresolved", bad.group(2), line))
-    for ann in re.finditer(r"@(Accessor|Invoker)\s*(\(\s*(?:value\s*=\s*)?" + STRING + r"\s*\))?[^;{]*?\s(\w+)\s*\(", code):
+    for ann in re.finditer(r"@(Accessor|Invoker)\s*(\(\s*(?:value\s*=\s*)?" + STRING + r"\s*\))?[^;{]*?\s([\w$]+)\s*\(", code):
         kind, explicit, member = ann.group(1), ann.group(3), ann.group(4)
         if not explicit:
-            explicit = re.sub(r"^(get|set|is|call|invoke)", "", member)
+            explicit = re.sub(r"^(get|set|is|call|invoke)", "", member.rpartition("$")[2])
             explicit = explicit[:1].lower() + explicit[1:]
         checks.append((kind.lower(), explicit, code.count("\n", 0, ann.start()) + 1))
     for sh in re.finditer(r"@Shadow[^;{]*?\s(\w+)\s*(\(|;|=)", code):
