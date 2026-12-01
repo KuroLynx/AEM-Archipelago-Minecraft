@@ -221,9 +221,11 @@ _BLOCK_ONLY_FROM = {
     "wet_sponge": ("structures", (S_OCEAN_MONUMENT,)),
     "decorated_pot": ("structures", (S_TRIAL_CHAMBERS,)),
     "copper_golem_statue": ("entity", E_COPPER_GOLEM),
+    # No recipe, so it read as natural: a bell hangs in a village (palette), or a smith sells one.
+    "bell": ("palette", ()),
     # No recipe, so it read as natural, and water washing a "free" web made string cost a bucket.
     # Only where webs are abundant: a stray one in a camp, igloo or zombie village doesn't count.
-    "cobweb": ("structures", (S_MINESHAFT, S_MINESHAFT_MESA, S_STRONGHOLD, S_TRIAL_CHAMBERS)),
+    "cobweb": ("structures", (S_MINESHAFT, S_MINESHAFT_MESA, S_STRONGHOLD, S_TRIAL_CHAMBERS, S_MANSION)),
 }
 # Blocks that are the PLACED FORM of the item they drop, under a different name — so mining one back
 # is circular the way mining a potted plant is, and reading it as a natural source makes the item
@@ -717,6 +719,7 @@ class RuleHelper:
             E_COPPER_GOLEM: self.summon_recipes[E_COPPER_GOLEM],
             E_IRON_GOLEM  : lambda: self.any_of(
                 self.any_village(),                   # natural village spawn
+                self.structure(S_PILLAGER_OUTPOST),   # caged: feature_cage1, 1/13 per feature slot, up to 15 slots
                 self.summon_recipes[E_IRON_GOLEM](),  # or built
             ),
             # No natural spawn at all: if you did not build it, there is no Wither to meet.
@@ -1083,9 +1086,18 @@ class RuleHelper:
         # Every way to breathe underwater long enough to fight down there (e.g. the Elder Guardian).
         return self.any_of(
             self.all_of(self.knowledge(K_BREWING), self.entity(E_PUFFERFISH)),         # Water Breathing potion
-            self.all_of(self.entity(E_NAUTILUS), self.structure(S_BURIED_TREASURE)),   # Conduit: nautilus shells + heart of the sea
-            self.entity(E_TURTLE),                                                     # Turtle Shell helmet (scute)
+            self.all_of(self.entity(E_NAUTILUS), self.structure(S_BURIED_TREASURE),    # Conduit: nautilus shells + heart of the sea
+                        self.conduit_frame()),
+            self.all_of(self.entity(E_TURTLE), self.slot_group("armor_head")),         # Turtle Shell helmet (scute), worn
         )
+
+    def conduit_frame(self):
+        # A conduit only activates inside a frame of 16+ prismarine-family blocks, in Overworld water.
+        with self.bulk_mode():
+            frame = [self.acquire(f"minecraft:{b}") for b in
+                     ("prismarine", "prismarine_bricks", "dark_prismarine", "sea_lantern")]
+        return self.all_of(self.any_of(*[f for f in frame if f is not None]),
+                           self.access_region(REGION_OVERWORLD))
 
     def can_kill_any_mob(self):
         # At least one non-boss mob is reachable (every non-boss mob is beatable bare-handed). Used

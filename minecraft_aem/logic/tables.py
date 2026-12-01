@@ -34,8 +34,6 @@ from .constants import (
     REGION_OVERWORLD,
     S_ANCIENT_CITY,
     S_JUNGLE_PYRAMID,
-    S_MANSION,
-    S_STRONGHOLD,
 )
 from ..content.registry import overlay_packs
 
@@ -234,7 +232,7 @@ _EFFECT_SOURCE = {
     "minecraft:bad_omen": lambda c: _get(c, "ominous_bottle"),
     # Riding a tamed nautilus is what lets you breathe on its back.
     "minecraft:breath_of_the_nautilus": lambda c: _tamed(c, "nautilus"),
-    "minecraft:conduit_power": lambda c: _get(c, "conduit"),
+    "minecraft:conduit_power": lambda c: c._all_req(_get(c, "conduit"), c.h.conduit_frame()),
     # A shrieker darkens you whether or not its Warden may spawn, and shriekers generate in every Deep
     # Dark, not only its Ancient Cities. Finding that biome is the Biome Finder's job, like any biome.
     "minecraft:darkness": lambda c: c._any_opt(
@@ -258,7 +256,8 @@ _EFFECT_SOURCE = {
     "minecraft:speed": lambda c: _beacon(c),
     "minecraft:strength": lambda c: _beacon(c),
     "minecraft:trial_omen": lambda c: c.h.ominous_trial(),
-    "minecraft:water_breathing": lambda c: _get(c, "turtle_helmet", "conduit"),
+    # A conduit gives conduit_power, not this effect; the turtle shell works only when worn.
+    "minecraft:water_breathing": lambda c: c._all_req(_get(c, "turtle_helmet"), c.h.slot_group("armor_head")),
     "minecraft:wither": lambda c: c._any_opt(_mob(c, "wither_skeleton", "wither"), _get(c, "wither_rose")),
 }
 
@@ -325,10 +324,8 @@ _BLOCK_GATE = {
     "soul_soil": lambda h: h.any_of(h.access_region(REGION_NETHER), h.structure(S_ANCIENT_CITY)),
     "soul_fire": lambda h: h.any_of(h.access_region(REGION_NETHER), h.structure(S_ANCIENT_CITY)),
 
-    # Cobweb has no recipe and does not generate in the open: it comes out of a mineshaft, an
-    # abandoned village, a stronghold or a woodland mansion.
-    "cobweb": lambda h: h.any_of(h.any_mineshaft(), h.any_village(),
-                                 h.structure(S_STRONGHOLD), h.structure(S_MANSION)),
+    # Cobweb has no recipe and does not generate in the open: one list, _BLOCK_ONLY_FROM's.
+    "cobweb": lambda h: h._block_origin_node("cobweb") or Const(False),
 
     # A filled cauldron is a PLACED block, never an item: the cauldron itself plus the bucket used
     # to fill it — seven iron before you are standing in one.
